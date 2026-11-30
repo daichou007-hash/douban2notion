@@ -329,7 +329,6 @@ def insert_book(douban_name, notion_helper):
         create_time = create_time.replace(second=0)
         book["日期"] = create_time.int_timestamp
         book["豆瓣"] = subject.get("url")
-        book["豆瓣链接"] = book["豆瓣"]
         book["状态"] = book_status.get(result.get("status"))
         cover = subject.get("pic").get("large")
         if not cover.endswith('.webp'):
@@ -362,7 +361,6 @@ def insert_book(douban_name, notion_helper):
             for i in subject.get("press"):
                 press.extend(i.split(","))
             book["出版社"] = press
-            book["类型"] = subject.get("type")
             if subject.get("author"):
                 book["作者"] = subject.get("author")[0:100]
             properties = utils.get_properties(book, book_properties_type_dict)

@@ -363,6 +363,8 @@ def insert_book(douban_name, notion_helper):
         book["封面"] = cover
         if result.get("rating"):
             book["评分"] = rating.get(result.get("rating").get("value"))
+        if result.get("tags"):
+            book["标签"] = result.get("tags")
         item_key = _notion_item_key(_douban_link(book), book.get("书名"))
         notion_movive = notion_book_dict.get(item_key) if item_key else None
         if notion_movive is None:
@@ -387,6 +389,8 @@ def insert_book(douban_name, notion_helper):
             for i in subject.get("press"):
                 press.extend(i.split(","))
             book["出版社"] = press
+            if result.get("tags"):
+                book["标签"] = result.get("tags")
             if subject.get("author"):
                 book["作者"] = subject.get("author")[0:100]
             pubdate = subject.get("pubdate")

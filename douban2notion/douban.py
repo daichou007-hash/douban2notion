@@ -167,7 +167,6 @@ def insert_movie(douban_name, notion_helper):
                 "日期": movie.get("日期"),
                 "评分": movie.get("评分"),
                 "演员": movie.get("演员"),
-                "IMDB": movie.get("IMDB"),
                 "page_id": i.get("id")
             }
     results = []
@@ -196,13 +195,12 @@ def insert_movie(douban_name, notion_helper):
             notion_movive = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
         
         if item_key and notion_movive:
-            # 移除了对“短评”的对比和覆盖
+            # 移除了“短评”和“IMDB”的对比，避免无效更新和覆盖
             if (
                 notion_movive.get("日期") != movie.get("日期")
                 or notion_movive.get("状态") != movie.get("状态")
                 or notion_movive.get("评分") != movie.get("评分")
                 or not notion_movive.get("演员")
-                or not notion_movive.get("IMDB")
             ):
                 if not notion_movive.get("演员") and subject.get("actors"):
                     actors = subject.get("actors")[0:5]
@@ -212,8 +210,6 @@ def insert_movie(douban_name, notion_helper):
                         )
                         for x in actors
                     ]
-                if not notion_movive.get("IMDB"):
-                    movie["IMDB"] = get_imdb(_douban_link(movie))
                 properties = utils.get_properties(movie, movie_properties_type_dict)
                 print(f"更新{movie.get('电影名')}")
                 notion_helper.get_date_relation(properties, create_time)
@@ -224,7 +220,7 @@ def insert_movie(douban_name, notion_helper):
         else:
             print(f"插入{movie.get('电影名')}")
             cover = subject.get("pic").get("normal")
-            if not cover.endswith('.webp'):
+            if cover and not cover.endswith('.webp'):
                 cover = cover.rsplit('.', 1)[0] + '.webp'
             movie["封面"] = cover
             movie["类型"] = subject.get("type")
@@ -250,8 +246,6 @@ def insert_movie(douban_name, notion_helper):
                     )
                     for x in subject.get("directors")[0:5]
                 ]
-            # 首次插入时补充抓取 IMDB
-            movie["IMDB"] = get_imdb(_douban_link(movie))
             properties = utils.get_properties(movie, movie_properties_type_dict)
             notion_helper.get_date_relation(properties, create_time)
             parent = {
@@ -299,11 +293,6 @@ def insert_movie(douban_name, notion_helper):
             notion_helper.client.pages.create(
                 parent=parent, properties=properties, icon=get_icon(cover), children=children
             )
-
-
-
-def get_imdb(link):
-    return None
 
 def get_first_publish_year(title, douban_url=""):
     search_title = str(title).strip()

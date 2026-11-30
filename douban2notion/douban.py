@@ -166,7 +166,7 @@ def insert_movie(douban_name, notion_helper):
                 "状态": movie.get("状态"),
                 "日期": movie.get("日期"),
                 "评分": movie.get("评分"),
-                "演员": movie.get("演员"),
+                "主演": movie.get("主演"),
                 "page_id": i.get("id")
             }
     results = []
@@ -175,7 +175,6 @@ def insert_movie(douban_name, notion_helper):
     for result in results:
         movie = {}
         if not result:
-            print(result)
             continue
         subject = result.get("subject")
         movie["电影名"] = subject.get("title")
@@ -183,8 +182,7 @@ def insert_movie(douban_name, notion_helper):
         create_time = pendulum.parse(create_time, tz=utils.tz)
         create_time = create_time.replace(second=0)
         movie["日期"] = create_time.int_timestamp
-        movie["豆瓣"] = subject.get("url")
-        movie["豆瓣链接"] = movie["豆瓣"]
+        movie["豆瓣链接"] = subject.get("url")
         movie["状态"] = movie_status.get(result.get("status"))
         if result.get("rating"):
             movie["评分"] = rating.get(result.get("rating").get("value"))
@@ -195,20 +193,17 @@ def insert_movie(douban_name, notion_helper):
             notion_movive = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
         
         if item_key and notion_movive:
-            # 移除了“短评”和“IMDB”的对比，避免无效更新和覆盖
             if (
                 notion_movive.get("日期") != movie.get("日期")
                 or notion_movive.get("状态") != movie.get("状态")
                 or notion_movive.get("评分") != movie.get("评分")
-                or not notion_movive.get("演员")
+                or not notion_movive.get("主演")
             ):
-                if not notion_movive.get("演员") and subject.get("actors"):
-                    actors = subject.get("actors")[0:5]
-                    movie["演员"] = [
-                        notion_helper.get_relation_id(
-                            x.get("name"), notion_helper.actor_database_id, USER_ICON_URL
-                        )
-                        for x in actors
+                if not notion_movive.get("主演") and subject.get("actors"):
+                    movie["主演"] = [
+                        x.get("name").strip()
+                        for x in subject.get("actors")[0:5]
+                        if x.get("name") and x.get("name").strip()
                     ]
                 properties = utils.get_properties(movie, movie_properties_type_dict)
                 print(f"更新{movie.get('电影名')}")
@@ -219,33 +214,34 @@ def insert_movie(douban_name, notion_helper):
                 )
         else:
             print(f"插入{movie.get('电影名')}")
-            cover = subject.get("pic").get("normal")
+            cover = subject.get("pic", {}).get("normal")
             if cover and not cover.endswith('.webp'):
                 cover = cover.rsplit('.', 1)[0] + '.webp'
-            movie["封面"] = cover
-            movie["类型"] = subject.get("type")
+            
+            # 1. 适配你的 config.py：“类型”为 MULTI_SELECT（取豆瓣的 genres 列表并过滤空值）
             if subject.get("genres"):
-                movie["分类"] = [
-                    notion_helper.get_relation_id(
-                        x, notion_helper.category_database_id, TAG_ICON_URL
-                    )
-                    for x in subject.get("genres")
-                ]
+                movie["类型"] = [x.strip() for x in subject.get("genres") if x and x.strip()]
+            
+            # 2. 适配你的 config.py：“主演”为 MULTI_SELECT（取前5位演员名字并过滤空值）
             if subject.get("actors"):
-                actors = subject.get("actors")[0:5]
-                movie["演员"] = [
-                    notion_helper.get_relation_id(
-                        x.get("name"), notion_helper.actor_database_id, USER_ICON_URL
-                    )
-                    for x in actors
+                movie["主演"] = [
+                    x.get("name").strip()
+                    for x in subject.get("actors")[0:5]
+                    if x.get("name") and x.get("name").strip()
                 ]
+            
+            # 3. 适配你的 config.py：“导演”为 MULTI_SELECT（取前5位导演名字并过滤空值）
             if subject.get("directors"):
                 movie["导演"] = [
-                    notion_helper.get_relation_id(
-                        x.get("name"), notion_helper.director_database_id, USER_ICON_URL
-                    )
+                    x.get("name").strip()
                     for x in subject.get("directors")[0:5]
+                    if x.get("name") and x.get("name").strip()
                 ]
+
+            # 4. 适配你的 config.py：“标签”为 MULTI_SELECT（如果你在豆瓣打了个人标签也会同步）
+            if result.get("tags"):
+                movie["标签"] = [x.strip() for x in result.get("tags") if x and x.strip()]
+
             properties = utils.get_properties(movie, movie_properties_type_dict)
             notion_helper.get_date_relation(properties, create_time)
             parent = {
@@ -295,9 +291,10 @@ def insert_movie(douban_name, notion_helper):
                 properties=notion_helper._filter_database_properties(
                     notion_helper.movie_database_id, properties
                 ),
-                icon=get_icon(cover),
+                icon=get_icon(cover) if cover else None,
                 children=children,
             )
+
 
 def get_first_publish_year(title, douban_url=""):
     search_title = str(title).strip()

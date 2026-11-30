@@ -297,13 +297,13 @@ def get_imdb(link):
     return None
 
 def get_first_publish_year(title, douban_url=""):
-    search_title = re.split(r'[（(：:]', str(title)).strip()
+    search_title = str(title).strip()
     is_en = False
     try:
         if douban_url:
             cookie = os.getenv("DOUBAN_COOKIE", "")
             req_headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
                 "Cookie": cookie
             }
             page_resp = requests.get(douban_url, headers=req_headers, timeout=10)
@@ -312,7 +312,6 @@ def get_first_publish_year(title, douban_url=""):
                 if match:
                     search_title = match.group(1).strip()
                     is_en = True
-        # 使用穩定度極高的維基百科 API 查詢書籍條目簡介中的出版年份
         wiki_domain = "en.wikipedia.org" if is_en else "zh.wikipedia.org"
         wiki_headers = {"User-Agent": "DoubanToNotionBot/1.0 (https://github.com)"}
         wiki_resp = requests.get(
@@ -331,12 +330,11 @@ def get_first_publish_year(title, douban_url=""):
             results = wiki_resp.json().get("query", {}).get("search", [])
             for item in results:
                 snippet = re.sub(r'<[^>]+>', '', item.get("snippet", ""))
-                year_match = re.search(r'\b(1[89]\d{2}|20[0-2]\d)\b', snippet)
+                year_match = re.search(r'\b(1\d{3}|20[0-2]\d)\b', snippet)
                 if year_match:
-                    print(f"[初版查询] 维基百科命中年份={year_match.group(1)}")
                     return year_match.group(1)
-    except Exception as e:
-        print(f"[初版查询] 发生异常: {e}")
+    except Exception:
+        pass
     return ""
 
 

@@ -198,10 +198,17 @@ def insert_movie(douban_name, notion_helper):
             if subject.get("year"):
                 movie["年份"] = str(subject.get("year")).strip()
             
-            if subject.get("countries"):
+            countries = subject.get("countries")
+            if not countries and subject.get("card_subtitle"):
+                parts = [p.strip() for p in subject.get("card_subtitle").split("/")]
+                if len(parts) >= 2 and parts:
+                    if not parts.isdigit():
+                        countries = parts.split()
+
+            if countries:
                 movie["制片国家/地区"] = [
                     x.strip().replace(",", " ")
-                    for x in subject.get("countries")
+                    for x in countries
                     if x and x.strip()
                 ]
             

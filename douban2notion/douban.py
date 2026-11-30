@@ -300,24 +300,32 @@ def get_first_publish_year(title, douban_url=""):
     search_title = re.split(r'[（(：:]', str(title))[0].strip()
     try:
         if douban_url:
-            page_resp = requests.get(
-                douban_url,
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-                timeout=5
-            )
+            cookie = os.getenv("DOUBAN_COOKIE", "")
+            req_headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                "Cookie": cookie
+            }
+            page_resp = requests.get(douban_url, headers=req_headers, timeout=10)
             if page_resp.ok:
                 match = re.search(r'原作名:</span>\s*([^<\n]+)', page_resp.text)
                 if match:
                     search_title = match.group(1).strip()
-        resp = requests.get(
-            "https://openlibrary.org/search.json",
-            params={"title": search_title, "limit": 1},
-            timeout=5
+        # 優先使用 Google Books API 查詢最早出版年份（支援中英文書名）
+        gb_resp = requests.get(
+            "https://googleapis.com",
+            params={"q": f'intitle:"{search_title}"', "orderBy": "newest", "maxResults": 10},
+            timeout=10
         )
-        if resp.ok:
-            docs = resp.json().get("docs", [])
-            if docs and isinstance(docs, list) and docs[0].get("first_publish_year"):
-                return str(docs[0].get("first_publish_year"))
+        if gb_resp.ok:
+            items = gb_resp.json().get("items", [])
+            years = []
+            for item in items:
+                pub_date = item.get("volumeInfo", {}).get("publishedDate", "")
+                year_match = re.match(r'^(\d{4})', str(pub_date))
+                if year_match:
+                    years.append(int(year_match.group(1)))
+            if years:
+                return str(min(years))
     except Exception:
         pass
     return ""

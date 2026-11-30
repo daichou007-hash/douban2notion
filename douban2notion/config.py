@@ -16,6 +16,7 @@ book_properties_type_dict = {
     "ISBN":RICH_TEXT,
     "出版年":RICH_TEXT,
     "初版时间":RICH_TEXT,
+    "标签":MULTI_SELECT,
     "豆瓣链接":URL,
     "作者":MULTI_SELECT,
     "评分":SELECT,
@@ -27,6 +28,7 @@ book_properties_type_dict = {
     "豆瓣":URL,
     "出版社":MULTI_SELECT,
 }
+
 
 TAG_ICON_URL = "https://www.notion.so/icons/tag_gray.svg"
 USER_ICON_URL = "https://www.notion.so/icons/user-circle-filled_gray.svg"

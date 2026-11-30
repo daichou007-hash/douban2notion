@@ -345,7 +345,7 @@ def insert_book(douban_name, notion_helper):
         create_time = pendulum.parse(create_time, tz=utils.tz)
         create_time = create_time.replace(second=0)
         book["日期"] = create_time.int_timestamp
-        book["豆瓣"] = subject.get("url")
+        book["豆瓣链接"] = subject.get("url")
         book["状态"] = book_status.get(result.get("status"))
         cover = subject.get("pic").get("large")
         if not cover.endswith('.webp'):
@@ -377,14 +377,14 @@ def insert_book(douban_name, notion_helper):
             for i in subject.get("press"):
                 press.extend(i.split(","))
             book["出版社"] = press
-                        pubdate = subject.get("pubdate")
+            if subject.get("author"):
+                book["作者"] = subject.get("author")[0:100]
+            pubdate = subject.get("pubdate")
             if pubdate:
                 book["出版年"] = pubdate[0] if isinstance(pubdate, list) else str(pubdate)
             first_year = get_first_publish_year(book["书名"])
             if first_year:
                 book["初版时间"] = first_year
-            if subject.get("author"):
-                book["作者"] = subject.get("author")[0:100]
             properties = utils.get_properties(book, book_properties_type_dict)
             parent = {
                 "database_id": notion_helper.book_database_id,

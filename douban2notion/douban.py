@@ -120,19 +120,92 @@ def _fetch_interest_page(user, type_, status, offset):
 
 
 @retry(stop_max_attempt_number=3, wait_fixed=5000)
-def fetch_subjects(user, type_, status):
+def fetch_reviews(user, type_):
+    """抓取用户在豆瓣发布的全部长评（书评/影评），返回 {条目URL: [长评字典列表]}"""
     offset = 0
-    page = 0
-    results = []
+    reviews_dict = {}
     while True:
-        interests = _fetch_interest_page(user, type_, status, offset)
-        if not interests:
+        url = f"https://{DOUBAN_API_HOST}/api/v2/user/{user}/reviews"
+        params = {
+            "type": type_,
+            "count": 50,
+            "start": offset,
+            "apikey": DOUBAN_API_KEY,
+        }
+        time.sleep(random.uniform(1.5, 3.5))
+        response = requests.get(
+            url,
+            headers=_request_headers(True),
+            params=params,
+            timeout=DOUBAN_REQUEST_TIMEOUT,
+        )
+        if not response.ok and AUTH_TOKEN:
+            response = requests.get(
+                url,
+                headers=_request_headers(False),
+                params=params,
+                timeout=DOUBAN_REQUEST_TIMEOUT,
+            )
+        if not response.ok:
             break
-        results.extend(interests)
-        print(f"size = {len(results)}")
-        page += 1
-        offset = page * 50
-    return results
+        payload = response.json()
+        reviews = payload.get("reviews") if isinstance(payload, dict) else None
+        if not reviews:
+            break
+        for rev in reviews:
+            subject = rev.get("subject") or {}
+            subject_url = str(subject.get("url") or "").strip()
+            # 列表接口通常返回全文 content，若无则回退到摘要 abstract
+            full_text = rev.get("content") or rev.get("abstract") or ""
+            # 清理可能存在的简单 HTML 换行标签
+            full_text = re.sub(r'<br\s*/?>', '\n', full_text)
+            full_text = re.sub(r'<[^>]+>', '', full_text).strip()
+            if subject_url and full_text:
+                reviews_dict.setdefault(subject_url, []).append({
+                    "title": (rev.get("title") or "无标题长评").strip(),
+                    "content": full_text,
+                    "url": rev.get("url") or "",
+                })
+        offset += 50
+    print(f"共抓取到 {len(reviews_dict)} 个条目的长评")
+    return reviews_dict
+
+
+def _build_review_blocks(review_list):
+    """将长评列表转换为 Notion 页面内容块，自动按段落切分以突破 2000 字限制"""
+    blocks = [
+        {
+            "object": "block",
+            "type": "heading_2",
+            "heading_2": {
+                "rich_text": [{"type": "text", "text": {"content": "我的长评"}}]
+            }
+        }
+    ]
+    for rev in review_list:
+        # 1. 插入长评小标题（加粗三级标题）
+        blocks.append({
+            "object": "block",
+            "type": "heading_3",
+            "heading_3": {
+                "rich_text": [{"type": "text", "text": {"content": rev["title"][:200]}}]
+            }
+        })
+        # 2. 按段落拆分正文，确保每个块不超过 Notion 2000 字符限制
+        for para in rev["content"].split("\n"):
+            para = para.strip()
+            if not para:
+                continue
+            for i in range(0, len(para), 1900):
+                blocks.append({
+                    "object": "block",
+                    "type": "paragraph",
+                    "paragraph": {
+                        "rich_text": [{"type": "text", "text": {"content": para[i:i+1900]}}]
+                    }
+                })
+    return blocks
+
 
 
 def _notion_item_key(link, title):
@@ -174,6 +247,7 @@ def insert_movie(douban_name, notion_helper):
     results = []
     for i in movie_status.keys():
         results.extend(fetch_subjects(douban_name, "movie", i))
+        movie_reviews_dict = fetch_reviews(douban_name, "movie")
     for result in results:
         if not result or not result.get("subject"):
             continue
@@ -294,6 +368,12 @@ def insert_movie(douban_name, notion_helper):
                             }
                         }
                     ])
+              # 👇 新增：插入我的长评（位于短评之后、剧情简介之前）
+              item_reviews = movie_reviews_dict.get(str(movie.get("豆瓣链接") or "").strip())
+              if item_reviews:
+                  children.extend(_build_review_blocks(item_reviews))
+
+              if subject.get("intro"):
                 if subject.get("intro"):
                     children.extend([
                         {
@@ -390,6 +470,7 @@ def insert_book(douban_name, notion_helper):
     results = []
     for i in book_status.keys():
         results.extend(fetch_subjects(douban_name, "book", i))
+        book_reviews_dict = fetch_reviews(douban_name, "book")
     for result in results:
         book = {}
         if not result:
@@ -467,6 +548,11 @@ def insert_book(douban_name, notion_helper):
                         }
                     }
                 ])
+          # 👇 新增：插入我的长评（位于短评之后、内容简介之前）
+          item_reviews = book_reviews_dict.get(str(book.get("豆瓣链接") or "").strip())
+          if item_reviews:
+              children.extend(_build_review_blocks(item_reviews))
+
             if subject.get("intro"):
                 children.extend([
                     {

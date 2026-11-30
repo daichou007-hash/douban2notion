@@ -3,6 +3,8 @@ from email import feedparser
 import json
 import os
 import re
+import random
+import time
 from bs4 import BeautifulSoup
 import pendulum
 from retrying import retry
@@ -81,6 +83,7 @@ def _fetch_interest_page(user, type_, status, offset):
         "start": offset,
         "apikey": DOUBAN_API_KEY,
     }
+    time.sleep(random.uniform(1.5, 3.5))
     response = requests.get(
         url,
         headers=_request_headers(True),
@@ -150,9 +153,7 @@ def _douban_link(item):
             return value
     return None
 
-
-
-def insert_movie(douban_name,notion_helper):
+def insert_movie(douban_name, notion_helper):
     notion_movies = notion_helper.query_all(database_id=notion_helper.movie_database_id)
     notion_movie_dict = {}
     for i in notion_movies:
@@ -162,122 +163,118 @@ def insert_movie(douban_name,notion_helper):
         item_key = _notion_item_key(_douban_link(movie), movie.get("电影名"))
         if item_key:
             notion_movie_dict[item_key] = {
-                "短评": movie.get("短评"),
                 "状态": movie.get("状态"),
                 "日期": movie.get("日期"),
                 "评分": movie.get("评分"),
-                "演员": movie.get("演员"),
-                "IMDB": movie.get("IMDB"),
                 "page_id": i.get("id")
             }
+    print(f"notion 已存在电影数: {len(notion_movie_dict)}")
     results = []
     for i in movie_status.keys():
         results.extend(fetch_subjects(douban_name, "movie", i))
     for result in results:
         movie = {}
         if not result:
-            print(result)
             continue
         subject = result.get("subject")
         movie["电影名"] = subject.get("title")
         create_time = result.get("create_time")
-        create_time = pendulum.parse(create_time,tz=utils.tz)
-        #时间上传到Notion会丢掉秒的信息，这里直接将秒设置为0
+        create_time = pendulum.parse(create_time, tz=utils.tz)
         create_time = create_time.replace(second=0)
         movie["日期"] = create_time.int_timestamp
-        movie["豆瓣"] = subject.get("url")
-        movie["豆瓣链接"] = movie["豆瓣"]
+        movie["豆瓣链接"] = subject.get("url")
         movie["状态"] = movie_status.get(result.get("status"))
         if result.get("rating"):
             movie["评分"] = rating.get(result.get("rating").get("value"))
-        if result.get("comment"):
-            movie["短评"] = result.get("comment")
+        if result.get("tags"):
+            movie["标签"] = result.get("tags")
         item_key = _notion_item_key(_douban_link(movie), movie.get("电影名"))
         notion_movive = notion_movie_dict.get(item_key) if item_key else None
-        # A legacy page can have no URL after the old property name was
-        # filtered out by a newer template. Reuse its title entry so the
-        # first fixed run repairs it instead of creating another copy.
         if notion_movive is None:
             notion_movive = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
         if item_key and notion_movive:
             if (
                 notion_movive.get("日期") != movie.get("日期")
-                or notion_movive.get("短评") != movie.get("短评")
                 or notion_movive.get("状态") != movie.get("状态")
                 or notion_movive.get("评分") != movie.get("评分")
-                or not notion_movive.get("演员")
-                or not notion_movive.get("IMDB")
             ):
-                if not notion_movive.get("演员") and subject.get("actors"):
-                    l = []
-                    actors = subject.get("actors")[0:5]
-                    for actor in actors:
-                        if actor.get("name"):
-                            if "/" in actor.get("name"):
-                                l.extend(actor.get("name").split("/"))
-                            else:
-                                l.append(actor.get("name"))  
-                    movie["演员"] = [
-                        notion_helper.get_relation_id(
-                            x.get("name"), notion_helper.actor_database_id, USER_ICON_URL
-                        )
-                        for x in actors
-                    ]
-                if not notion_movive.get("IMDB"):
-                    movie["IMDB"] = get_imdb(_douban_link(movie))
+                print(f"更新{movie.get('电影名')}")
                 properties = utils.get_properties(movie, movie_properties_type_dict)
-                print(movie.get("电影名"))
-                notion_helper.get_date_relation(properties,create_time)
                 notion_helper.update_page(
                     page_id=notion_movive.get("page_id"),
                     properties=properties
-            )
-
+                )
         else:
             print(f"插入{movie.get('电影名')}")
-            cover = subject.get("pic").get("normal")
-            if not cover.endswith('.webp'):
+            cover = subject.get("pic", {}).get("normal", "")
+            if cover and not cover.endswith('.webp'):
                 cover = cover.rsplit('.', 1)[0] + '.webp'
-            movie["封面"] = cover
-            movie["类型"] = subject.get("type")
             if subject.get("genres"):
-                movie["分类"] = [
-                    notion_helper.get_relation_id(
-                        x, notion_helper.category_database_id, TAG_ICON_URL
-                    )
-                    for x in subject.get("genres")
-                ]
+                movie["类型"] = subject.get("genres")
+            if subject.get("countries"):
+                movie["制片国家/地区"] = subject.get("countries")
+            if subject.get("year"):
+                movie["年份"] = str(subject.get("year"))
             if subject.get("actors"):
-                l = []
-                actors = subject.get("actors")[0:5]
-                for actor in actors:
-                    if actor.get("name"):
-                        if "/" in actor.get("name"):
-                            l.extend(actor.get("name").split("/"))
-                        else:
-                            l.append(actor.get("name"))  
-                movie["演员"] = [
-                    notion_helper.get_relation_id(
-                        x.get("name"), notion_helper.actor_database_id, USER_ICON_URL
-                    )
-                    for x in actors
-                ]
+                actors = []
+                for actor in subject.get("actors")[0:10]:
+                    name = actor.get("name", "") if isinstance(actor, dict) else str(actor)
+                    if name:
+                        actors.extend([n.strip() for n in name.split("/") if n.strip()])
+                movie["主演"] = actors[:15]
             if subject.get("directors"):
-                movie["导演"] = [
-                    notion_helper.get_relation_id(
-                        x.get("name"), notion_helper.director_database_id, USER_ICON_URL
-                    )
-                    for x in subject.get("directors")[0:5]
-                ]
+                directors = []
+                for d in subject.get("directors")[0:5]:
+                    name = d.get("name", "") if isinstance(d, dict) else str(d)
+                    if name:
+                        directors.extend([n.strip() for n in name.split("/") if n.strip()])
+                movie["导演"] = directors[:10]
             properties = utils.get_properties(movie, movie_properties_type_dict)
-            notion_helper.get_date_relation(properties,create_time)
             parent = {
                 "database_id": notion_helper.movie_database_id,
                 "type": "database_id",
             }
-            notion_helper.create_page(
-                parent=parent, properties=properties, icon=get_icon(cover)
+            children = []
+            if result.get("comment"):
+                children.extend([
+                    {
+                        "object": "block",
+                        "type": "heading_2",
+                        "heading_2": {
+                            "rich_text": [{"type": "text", "text": {"content": "我的短评"}}]
+                        }
+                    },
+                    {
+                        "object": "block",
+                        "type": "quote",
+                        "quote": {
+                            "rich_text": [{"type": "text", "text": {"content": result.get("comment")[:2000]}}]
+                        }
+                    }
+                ])
+            if subject.get("intro"):
+                children.extend([
+                    {
+                        "object": "block",
+                        "type": "heading_2",
+                        "heading_2": {
+                            "rich_text": [{"type": "text", "text": {"content": "剧情简介"}}]
+                        }
+                    },
+                    {
+                        "object": "block",
+                        "type": "paragraph",
+                        "paragraph": {
+                            "rich_text": [{"type": "text", "text": {"content": subject.get("intro")[:2000]}}]
+                        }
+                    }
+                ])
+            icon_obj = get_icon(cover) if cover else None
+            notion_helper.client.pages.create(
+                parent=parent, properties=properties, icon=icon_obj, children=children
             )
+
+
 def get_imdb(link):
     if not link:
         return None

@@ -296,17 +296,27 @@ def get_imdb(link):
                 return span.next_sibling.string.strip()
     return None
 
-def get_first_publish_year(title):
+def get_first_publish_year(title, douban_url=""):
+    search_title = re.split(r'[（(：:]', str(title))[0].strip()
     try:
-        clean_title = re.split(r'[（(：:]', str(title))[0].strip()
+        if douban_url:
+            page_resp = requests.get(
+                douban_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                timeout=5
+            )
+            if page_resp.ok:
+                match = re.search(r'原作名:</span>\s*([^<\n]+)', page_resp.text)
+                if match:
+                    search_title = match.group(1).strip()
         resp = requests.get(
             "https://openlibrary.org",
-            params={"title": clean_title, "limit": 1},
+            params={"title": search_title, "limit": 1},
             timeout=5
         )
         if resp.ok:
             docs = resp.json().get("docs", [])
-            if docs and docs[0].get("first_publish_year"):
+            if docs and isinstance(docs, list) and docs[0].get("first_publish_year"):
                 return str(docs[0].get("first_publish_year"))
     except Exception:
         pass

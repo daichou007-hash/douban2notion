@@ -297,7 +297,7 @@ def get_imdb(link):
     return None
 
 def get_first_publish_year(title, douban_url=""):
-    search_title = re.split(r'[（(：:]', str(title)).strip()
+    search_title = re.split(r'[（(：:]', str(title))[0].strip()
     try:
         if douban_url:
             cookie = os.getenv("DOUBAN_COOKIE", "")

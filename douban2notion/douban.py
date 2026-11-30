@@ -296,6 +296,23 @@ def get_imdb(link):
                 return span.next_sibling.string.strip()
     return None
 
+def get_first_publish_year(title):
+    try:
+        clean_title = re.split(r'[（(：:]', str(title))[0].strip()
+        resp = requests.get(
+            "https://openlibrary.org",
+            params={"title": clean_title, "limit": 1},
+            timeout=5
+        )
+        if resp.ok:
+            docs = resp.json().get("docs", [])
+            if docs and docs[0].get("first_publish_year"):
+                return str(docs[0].get("first_publish_year"))
+    except Exception:
+        pass
+    return ""
+
+
 def insert_book(douban_name, notion_helper):
     notion_books = notion_helper.query_all(database_id=notion_helper.book_database_id)
     notion_book_dict = {}
@@ -360,6 +377,12 @@ def insert_book(douban_name, notion_helper):
             for i in subject.get("press"):
                 press.extend(i.split(","))
             book["出版社"] = press
+                        pubdate = subject.get("pubdate")
+            if pubdate:
+                book["出版年"] = pubdate[0] if isinstance(pubdate, list) else str(pubdate)
+            first_year = get_first_publish_year(book["书名"])
+            if first_year:
+                book["初版时间"] = first_year
             if subject.get("author"):
                 book["作者"] = subject.get("author")[0:100]
             properties = utils.get_properties(book, book_properties_type_dict)

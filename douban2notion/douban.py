@@ -306,27 +306,20 @@ def get_first_publish_year(title, douban_url=""):
                 "Cookie": cookie
             }
             page_resp = requests.get(douban_url, headers=req_headers, timeout=10)
-            print(f"[初版查询] 豆瓣页面状态={page_resp.status_code}, 书名={search_title}")
             if page_resp.ok:
                 match = re.search(r'原作名:</span>\s*([^<\n]+)', page_resp.text)
                 if match:
                     search_title = match.group(1).strip()
-                    print(f"[初版查询] 提取到原作名={search_title}")
-        gb_resp = requests.get(
-            "https://googleapis.com",
-            params={"q": search_title, "maxResults": 20},
+        # 去掉英文書名中的冒號與問號干擾，提高 Open Library 命中率
+        clean_en_title = re.sub(r'[?:!]', ' ', search_title).strip()
+        resp = requests.get(
+            "https://openlibrary.org",
+            params={"title": clean_en_title, "limit": 5},
             timeout=10
         )
-        print(f"[初版查询] GoogleBooks状态={gb_resp.status_code}")
-        if gb_resp.ok:
-            items = gb_resp.json().get("items", [])
-            years = []
-            for item in items:
-                pub_date = item.get("volumeInfo", {}).get("publishedDate", "")
-                year_match = re.match(r'^(\d{4})', str(pub_date))
-                if year_match:
-                    years.append(int(year_match.group(1)))
-            print(f"[初版查询] 找到年份列表={years}")
+        if resp.ok:
+            docs = resp.json().get("docs", [])
+            years = [d.get("first_publish_year") for d in docs if d.get("first_publish_year")]
             if years:
                 return str(min(years))
     except Exception as e:

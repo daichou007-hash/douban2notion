@@ -12,7 +12,7 @@ import requests
 from douban2notion.notion_helper import NotionHelper
 from douban2notion import utils
 
-DOUBAN_API_HOST = "://douban.com"
+DOUBAN_API_HOST = "douban.com"
 DOUBAN_API_KEY = os.getenv("DOUBAN_API_KEY", "0ac44ae016490db2204ce0a042db2916")
 
 from douban2notion.config import movie_properties_type_dict, book_properties_type_dict, TAG_ICON_URL, USER_ICON_URL

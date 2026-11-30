@@ -167,6 +167,8 @@ def insert_movie(douban_name, notion_helper):
                 "日期": movie.get("日期"),
                 "评分": movie.get("评分"),
                 "主演": movie.get("主演"),
+                "年份": movie.get("年份"),
+                "制片国家/地区": movie.get("制片国家/地区"),
                 "page_id": i.get("id")
             }
     results = []
@@ -187,21 +189,36 @@ def insert_movie(douban_name, notion_helper):
         if result.get("rating"):
             movie["评分"] = rating.get(result.get("rating").get("value"))
         
+        # 提取“年份”（你的 config.py 中为 RICH_TEXT 文本类型）
+        if subject.get("year"):
+            movie["年份"] = str(subject.get("year")).strip()
+        
+        # 提取“制片国家/地区”（你的 config.py 中为 MULTI_SELECT 多选类型）
+        if subject.get("countries"):
+            movie["制片国家/地区"] = [
+                x.strip().replace(",", " ")
+                for x in subject.get("countries")
+                if x and x.strip()
+            ]
+        
         item_key = _notion_item_key(_douban_link(movie), movie.get("电影名"))
         notion_movive = notion_movie_dict.get(item_key) if item_key else None
         if notion_movive is None:
             notion_movive = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
         
         if item_key and notion_movive:
+            # 只要状态、年份、国家等任一字段缺失或变动，即自动补齐更新
             if (
                 notion_movive.get("日期") != movie.get("日期")
                 or notion_movive.get("状态") != movie.get("状态")
                 or notion_movive.get("评分") != movie.get("评分")
                 or not notion_movive.get("主演")
+                or (movie.get("年份") and not notion_movive.get("年份"))
+                or (movie.get("制片国家/地区") and not notion_movive.get("制片国家/地区"))
             ):
                 if not notion_movive.get("主演") and subject.get("actors"):
                     movie["主演"] = [
-                        x.get("name").strip()
+                        x.get("name").strip().replace(",", " ")
                         for x in subject.get("actors")[0:5]
                         if x.get("name") and x.get("name").strip()
                     ]
@@ -216,31 +233,27 @@ def insert_movie(douban_name, notion_helper):
             print(f"插入{movie.get('电影名')}")
             cover = subject.get("pic", {}).get("normal")
             if cover and not cover.endswith('.webp'):
-                cover = cover.rsplit('.', 1)[0] + '.webp'
+                cover = cover.rsplit('.', 1) + '.webp'
             
-            # 1. 适配你的 config.py：“类型”为 MULTI_SELECT（取豆瓣的 genres 列表并过滤空值）
             if subject.get("genres"):
-                movie["类型"] = [x.strip() for x in subject.get("genres") if x and x.strip()]
+                movie["类型"] = [x.strip().replace(",", " ") for x in subject.get("genres") if x and x.strip()]
             
-            # 2. 适配你的 config.py：“主演”为 MULTI_SELECT（取前5位演员名字并过滤空值）
             if subject.get("actors"):
                 movie["主演"] = [
-                    x.get("name").strip()
+                    x.get("name").strip().replace(",", " ")
                     for x in subject.get("actors")[0:5]
                     if x.get("name") and x.get("name").strip()
                 ]
             
-            # 3. 适配你的 config.py：“导演”为 MULTI_SELECT（取前5位导演名字并过滤空值）
             if subject.get("directors"):
                 movie["导演"] = [
-                    x.get("name").strip()
+                    x.get("name").strip().replace(",", " ")
                     for x in subject.get("directors")[0:5]
                     if x.get("name") and x.get("name").strip()
                 ]
 
-            # 4. 适配你的 config.py：“标签”为 MULTI_SELECT（如果你在豆瓣打了个人标签也会同步）
             if result.get("tags"):
-                movie["标签"] = [x.strip() for x in result.get("tags") if x and x.strip()]
+                movie["标签"] = [x.strip().replace(",", " ") for x in result.get("tags") if x and x.strip()]
 
             properties = utils.get_properties(movie, movie_properties_type_dict)
             notion_helper.get_date_relation(properties, create_time)
@@ -249,7 +262,6 @@ def insert_movie(douban_name, notion_helper):
                 "type": "database_id",
             }
             
-            # 将短评和简介作为页面正文块（Children）写入，与图书保持一致
             children = []
             if result.get("comment"):
                 children.extend([

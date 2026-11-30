@@ -14,6 +14,8 @@ book_properties_type_dict = {
     "书名":TITLE,
     "短评":RICH_TEXT,
     "ISBN":RICH_TEXT,
+    "出版年":RICH_TEXT,
+    "初版时间":RICH_TEXT,
     "豆瓣链接":URL,
     "作者":MULTI_SELECT,
     "评分":SELECT,
@@ -22,9 +24,7 @@ book_properties_type_dict = {
     "状态":STATUS,
     "日期":DATE,
     "简介":RICH_TEXT,
-    # Current templates use 豆瓣; legacy templates use 豆瓣链接.
     "豆瓣":URL,
-    "豆瓣链接":URL,
     "出版社":MULTI_SELECT,
 }
 

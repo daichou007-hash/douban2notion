@@ -17,7 +17,9 @@ jobs:
         NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
         BOOK_NOTION_TOKEN: ${{ secrets.BOOK_NOTION_TOKEN }}
         NOTION_BOOK_URL: ${{ secrets.NOTION_BOOK_URL }}
+        BOOK_DATABASE_ID: ${{ secrets.BOOK_DATABASE_ID }}
         DOUBAN_NAME: ${{ secrets.DOUBAN_NAME }}
+        DOUBAN_COOKIE: ${{ secrets.DOUBAN_COOKIE }}
         AUTH_TOKEN: ${{ secrets.AUTH_TOKEN }}
         YEAR: ${{ vars.YEAR }}
         REF: ${{ github.ref }}

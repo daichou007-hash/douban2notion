@@ -45,7 +45,7 @@ movie_properties_type_dict = {
     "标签":MULTI_SELECT,
     "类型":MULTI_SELECT,
     "评分":SELECT,
-    "状态":SELECT,
+    "状态":STATUS,
     "日期":DATE,
     "豆瓣链接":URL,
 }

@@ -291,7 +291,12 @@ def insert_movie(douban_name, notion_helper):
                 ])
 
             notion_helper.client.pages.create(
-                parent=parent, properties=properties, icon=get_icon(cover), children=children
+                parent=parent,
+                properties=notion_helper._filter_database_properties(
+                    notion_helper.movie_database_id, properties
+                ),
+                icon=get_icon(cover),
+                children=children,
             )
 
 def get_first_publish_year(title, douban_url=""):

@@ -350,7 +350,6 @@ def insert_book(douban_name, notion_helper):
             ):
                 print(f"更新{book.get('书名')}")
                 properties = utils.get_properties(book, book_properties_type_dict)
-                notion_helper.get_date_relation(properties, create_time)
                 notion_helper.update_page(
                     page_id=notion_movive.get("page_id"),
                     properties=properties
@@ -364,7 +363,6 @@ def insert_book(douban_name, notion_helper):
             if subject.get("author"):
                 book["作者"] = subject.get("author")[0:100]
             properties = utils.get_properties(book, book_properties_type_dict)
-            notion_helper.get_date_relation(properties, create_time)
             parent = {
                 "database_id": notion_helper.book_database_id,
                 "type": "database_id",

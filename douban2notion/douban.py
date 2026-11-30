@@ -34,7 +34,7 @@ book_status = {
     "done": "读过",
 }
 AUTH_TOKEN = os.getenv("AUTH_TOKEN")
-DOUBAN_REQUEST_TIMEOUT = (10, 30)
+DOUBAN_REQUEST_TIMEOUT = (20, 60)
 
 headers = {
     "host": DOUBAN_API_HOST,

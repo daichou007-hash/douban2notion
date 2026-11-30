@@ -310,7 +310,7 @@ def get_first_publish_year(title, douban_url=""):
                 if match:
                     search_title = match.group(1).strip()
         resp = requests.get(
-            "https://openlibrary.org",
+            "https://openlibrary.org/search.json",
             params={"title": search_title, "limit": 1},
             timeout=5
         )

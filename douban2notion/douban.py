@@ -41,7 +41,6 @@ AUTH_TOKEN = os.getenv("AUTH_TOKEN")
 DOUBAN_REQUEST_TIMEOUT = (20, 60)
 
 headers = {
-    "host": DOUBAN_API_HOST,
     "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.16(0x18001023) NetType/WIFI Language/zh_CN",
     "referer": "https://servicewechat.com",
 }

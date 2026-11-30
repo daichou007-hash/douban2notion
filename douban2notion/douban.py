@@ -376,13 +376,8 @@ def insert_book(douban_name,notion_helper):
                     )
                     for x in result.get("tags")
                 ]
-            if subject.get("author"):
-                book["作者"] = [
-                    notion_helper.get_relation_id(
-                        x, notion_helper.author_database_id, USER_ICON_URL
-                    )
-                    for x in subject.get("author")[0:100]
-                ]
+if subject.get("author"):
+    book["作者"] = subject.get("author")[0:100]
             properties = utils.get_properties(book, book_properties_type_dict)
             notion_helper.get_date_relation(properties,create_time)
             parent = {

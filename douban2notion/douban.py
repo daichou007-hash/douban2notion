@@ -11,12 +11,14 @@ from retrying import retry
 import requests
 from douban2notion.notion_helper import NotionHelper
 from douban2notion import utils
-DOUBAN_API_HOST = os.getenv("DOUBAN_API_HOST", "frodo.douban.com")
+
+DOUBAN_API_HOST = os.getenv("DOUBAN_API_HOST", "://douban.com")
 DOUBAN_API_KEY = os.getenv("DOUBAN_API_KEY", "0ac44ae016490db2204ce0a042db2916")
 
-from douban2notion.config import movie_properties_type_dict,book_properties_type_dict, TAG_ICON_URL, USER_ICON_URL
+from douban2notion.config import movie_properties_type_dict, book_properties_type_dict, TAG_ICON_URL, USER_ICON_URL
 from douban2notion.utils import get_icon
 from dotenv import load_dotenv
+
 load_dotenv()
 rating = {
     1: "⭐️",
@@ -41,7 +43,7 @@ DOUBAN_REQUEST_TIMEOUT = (20, 60)
 headers = {
     "host": DOUBAN_API_HOST,
     "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.16(0x18001023) NetType/WIFI Language/zh_CN",
-    "referer": "https://servicewechat.com/wx2f9b06c1de1ccfca/84/page-frame.html",
+    "referer": "https://servicewechat.com",
 }
 INVALID_TOKEN_CODES = {103, 106, 109, 111, 112}
 
@@ -99,7 +101,6 @@ def _fetch_interest_page(user, type_, status, offset):
             or error_code in INVALID_TOKEN_CODES
         )
     ):
-        # Public interests remain available when a saved mobile token expires.
         response = requests.get(
             url,
             headers=_request_headers(False),
@@ -120,8 +121,23 @@ def _fetch_interest_page(user, type_, status, offset):
 
 
 @retry(stop_max_attempt_number=3, wait_fixed=5000)
+def fetch_subjects(user, type_, status):
+    offset = 0
+    page = 0
+    results = []
+    while True:
+        interests = _fetch_interest_page(user, type_, status, offset)
+        if not interests:
+            break
+        results.extend(interests)
+        print(f"size = {len(results)}")
+        page += 1
+        offset = page * 50
+    return results
+
+
+@retry(stop_max_attempt_number=3, wait_fixed=5000)
 def fetch_reviews(user, type_):
-    """抓取用户在豆瓣发布的全部长评（书评/影评），返回 {条目URL: [长评字典列表]}"""
     offset = 0
     reviews_dict = {}
     while True:
@@ -155,9 +171,7 @@ def fetch_reviews(user, type_):
         for rev in reviews:
             subject = rev.get("subject") or {}
             subject_url = str(subject.get("url") or "").strip()
-            # 列表接口通常返回全文 content，若无则回退到摘要 abstract
             full_text = rev.get("content") or rev.get("abstract") or ""
-            # 清理可能存在的简单 HTML 换行标签
             full_text = re.sub(r'<br\s*/?>', '\n', full_text)
             full_text = re.sub(r'<[^>]+>', '', full_text).strip()
             if subject_url and full_text:
@@ -172,7 +186,6 @@ def fetch_reviews(user, type_):
 
 
 def _build_review_blocks(review_list):
-    """将长评列表转换为 Notion 页面内容块，自动按段落切分以突破 2000 字限制"""
     blocks = [
         {
             "object": "block",
@@ -183,7 +196,6 @@ def _build_review_blocks(review_list):
         }
     ]
     for rev in review_list:
-        # 1. 插入长评小标题（加粗三级标题）
         blocks.append({
             "object": "block",
             "type": "heading_3",
@@ -191,7 +203,6 @@ def _build_review_blocks(review_list):
                 "rich_text": [{"type": "text", "text": {"content": rev["title"][:200]}}]
             }
         })
-        # 2. 按段落拆分正文，确保每个块不超过 Notion 2000 字符限制
         for para in rev["content"].split("\n"):
             para = para.strip()
             if not para:
@@ -207,7 +218,6 @@ def _build_review_blocks(review_list):
     return blocks
 
 
-
 def _notion_item_key(link, title):
     for kind, value in (("url", link), ("title", title)):
         normalized = str(value or "").strip()
@@ -217,7 +227,6 @@ def _notion_item_key(link, title):
 
 
 def _douban_link(item):
-    """Return the URL from either the current or legacy Notion property."""
     if not isinstance(item, dict):
         return None
     for key in ("豆瓣", "豆瓣链接"):
@@ -225,7 +234,6 @@ def _douban_link(item):
         if value:
             return value
     return None
-
 def insert_movie(douban_name, notion_helper):
     notion_movies = notion_helper.query_all(database_id=notion_helper.movie_database_id)
     notion_movie_dict = {}
@@ -247,7 +255,8 @@ def insert_movie(douban_name, notion_helper):
     results = []
     for i in movie_status.keys():
         results.extend(fetch_subjects(douban_name, "movie", i))
-        movie_reviews_dict = fetch_reviews(douban_name, "movie")
+    movie_reviews_dict = fetch_reviews(douban_name, "movie")
+
     for result in results:
         if not result or not result.get("subject"):
             continue
@@ -268,16 +277,16 @@ def insert_movie(douban_name, notion_helper):
             movie["状态"] = movie_status.get(result.get("status"))
             if result.get("rating"):
                 movie["评分"] = rating.get(result.get("rating").get("value"))
-            
+
             if subject.get("year"):
                 movie["年份"] = str(subject.get("year")).strip()
-            
+
             countries = subject.get("countries")
             if not countries and subject.get("card_subtitle"):
                 parts = [p.strip() for p in subject.get("card_subtitle").split("/")]
-                if len(parts) >= 2 and parts:
-                    if not parts.isdigit():
-                        countries = parts.split()
+                if len(parts) >= 2 and parts[1]:
+                    if not parts[1].isdigit():
+                        countries = parts[1].split()
 
             if countries:
                 movie["制片国家/地区"] = [
@@ -285,12 +294,12 @@ def insert_movie(douban_name, notion_helper):
                     for x in countries
                     if x and x.strip()
                 ]
-            
+
             item_key = _notion_item_key(_douban_link(movie), movie.get("电影名"))
             notion_movive = notion_movie_dict.get(item_key) if item_key else None
             if notion_movive is None:
                 notion_movive = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
-            
+
             if item_key and notion_movive:
                 if (
                     notion_movive.get("日期") != movie.get("日期")
@@ -316,22 +325,21 @@ def insert_movie(douban_name, notion_helper):
                     )
             else:
                 print(f"插入{movie.get('电影名')}")
-                # 安全获取封面，防止 pic 为 None 时崩溃
                 pic_info = subject.get("pic") or {}
                 cover = pic_info.get("normal") if isinstance(pic_info, dict) else None
                 if cover and not cover.endswith('.webp'):
                     cover = cover.rsplit('.', 1)[0] + '.webp'
-                
+
                 if subject.get("genres"):
                     movie["类型"] = [x.strip().replace(",", " ") for x in subject.get("genres") if x and x.strip()]
-                
+
                 if subject.get("actors"):
                     movie["主演"] = [
                         x.get("name").strip().replace(",", " ")
                         for x in subject.get("actors")[0:5]
                         if x and x.get("name") and x.get("name").strip()
                     ]
-                
+
                 if subject.get("directors"):
                     movie["导演"] = [
                         x.get("name").strip().replace(",", " ")
@@ -349,7 +357,7 @@ def insert_movie(douban_name, notion_helper):
                     "database_id": notion_helper.movie_database_id,
                     "type": "database_id",
                 }
-                
+
                 children = []
                 if result.get("comment"):
                     children.extend([
@@ -368,12 +376,11 @@ def insert_movie(douban_name, notion_helper):
                             }
                         }
                     ])
-              # 👇 新增：插入我的长评（位于短评之后、剧情简介之前）
-              item_reviews = movie_reviews_dict.get(str(movie.get("豆瓣链接") or "").strip())
-              if item_reviews:
-                  children.extend(_build_review_blocks(item_reviews))
 
-              if subject.get("intro"):
+                item_reviews = movie_reviews_dict.get(str(movie.get("豆瓣链接") or "").strip())
+                if item_reviews:
+                    children.extend(_build_review_blocks(item_reviews))
+
                 if subject.get("intro"):
                     children.extend([
                         {
@@ -403,8 +410,6 @@ def insert_movie(douban_name, notion_helper):
         except Exception as e:
             print(f"⚠️ 处理电影《{title}》时跳过，原因: {e}")
             continue
-
-
 def get_first_publish_year(title, douban_url=""):
     search_title = str(title).strip()
     is_en = False
@@ -447,7 +452,6 @@ def get_first_publish_year(title, douban_url=""):
     return ""
 
 
-
 def insert_book(douban_name, notion_helper):
     notion_books = notion_helper.query_all(database_id=notion_helper.book_database_id)
     notion_book_dict = {}
@@ -465,12 +469,12 @@ def insert_book(douban_name, notion_helper):
                 "封面": book.get("封面"),
                 "page_id": i.get("id"),
             }
-        print(i)
     print(f"notion {len(notion_book_dict)}")
     results = []
     for i in book_status.keys():
         results.extend(fetch_subjects(douban_name, "book", i))
-        book_reviews_dict = fetch_reviews(douban_name, "book")
+    book_reviews_dict = fetch_reviews(douban_name, "book")
+
     for result in results:
         book = {}
         if not result:
@@ -484,7 +488,7 @@ def insert_book(douban_name, notion_helper):
         book["豆瓣链接"] = subject.get("url")
         book["状态"] = book_status.get(result.get("status"))
         cover = subject.get("pic").get("large")
-        if not cover.endswith('.webp'):
+        if cover and not cover.endswith('.webp'):
             cover = cover.rsplit('.', 1)[0] + '.webp'
         book["封面"] = cover
         if result.get("rating"):
@@ -548,10 +552,10 @@ def insert_book(douban_name, notion_helper):
                         }
                     }
                 ])
-          # 👇 新增：插入我的长评（位于短评之后、内容简介之前）
-          item_reviews = book_reviews_dict.get(str(book.get("豆瓣链接") or "").strip())
-          if item_reviews:
-              children.extend(_build_review_blocks(item_reviews))
+
+            item_reviews = book_reviews_dict.get(str(book.get("豆瓣链接") or "").strip())
+            if item_reviews:
+                children.extend(_build_review_blocks(item_reviews))
 
             if subject.get("intro"):
                 children.extend([
@@ -575,18 +579,19 @@ def insert_book(douban_name, notion_helper):
             )
 
 
-     
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("type")
     options = parser.parse_args()
     type = options.type
     notion_helper = NotionHelper(type)
-    is_movie = True if type=="movie" else False
+    is_movie = True if type == "movie" else False
     douban_name = os.getenv("DOUBAN_NAME", None)
     if is_movie:
-        insert_movie(douban_name,notion_helper)
+        insert_movie(douban_name, notion_helper)
     else:
-        insert_book(douban_name,notion_helper)
+        insert_book(douban_name, notion_helper)
+
+
 if __name__ == "__main__":
     main()

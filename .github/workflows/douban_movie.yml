@@ -12,7 +12,7 @@ concurrency:
 jobs:
   sync:
     name: Sync
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
       MOVIE_NOTION_TOKEN: ${{ secrets.MOVIE_NOTION_TOKEN }}

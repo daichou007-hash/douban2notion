@@ -406,7 +406,7 @@ def insert_book(douban_name, notion_helper):
                         }
                     }
                 ])
-            notion_helper.create_page(
+            notion_helper.client.pages.create(
                 parent=parent, properties=properties, icon=get_icon(cover), children=children
             )
 

@@ -166,15 +166,17 @@ def insert_movie(douban_name, notion_helper):
                 "状态": movie.get("状态"),
                 "日期": movie.get("日期"),
                 "评分": movie.get("评分"),
+                "演员": movie.get("演员"),
+                "IMDB": movie.get("IMDB"),
                 "page_id": i.get("id")
             }
-    print(f"notion 已存在电影数: {len(notion_movie_dict)}")
     results = []
     for i in movie_status.keys():
         results.extend(fetch_subjects(douban_name, "movie", i))
     for result in results:
         movie = {}
         if not result:
+            print(result)
             continue
         subject = result.get("subject")
         movie["电影名"] = subject.get("title")
@@ -182,58 +184,82 @@ def insert_movie(douban_name, notion_helper):
         create_time = pendulum.parse(create_time, tz=utils.tz)
         create_time = create_time.replace(second=0)
         movie["日期"] = create_time.int_timestamp
-        movie["豆瓣链接"] = subject.get("url")
+        movie["豆瓣"] = subject.get("url")
+        movie["豆瓣链接"] = movie["豆瓣"]
         movie["状态"] = movie_status.get(result.get("status"))
         if result.get("rating"):
             movie["评分"] = rating.get(result.get("rating").get("value"))
-        if result.get("tags"):
-            movie["标签"] = result.get("tags")
+        
         item_key = _notion_item_key(_douban_link(movie), movie.get("电影名"))
         notion_movive = notion_movie_dict.get(item_key) if item_key else None
         if notion_movive is None:
             notion_movive = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
+        
         if item_key and notion_movive:
+            # 移除了对“短评”的对比和覆盖
             if (
                 notion_movive.get("日期") != movie.get("日期")
                 or notion_movive.get("状态") != movie.get("状态")
                 or notion_movive.get("评分") != movie.get("评分")
+                or not notion_movive.get("演员")
+                or not notion_movive.get("IMDB")
             ):
-                print(f"更新{movie.get('电影名')}")
+                if not notion_movive.get("演员") and subject.get("actors"):
+                    actors = subject.get("actors")[0:5]
+                    movie["演员"] = [
+                        notion_helper.get_relation_id(
+                            x.get("name"), notion_helper.actor_database_id, USER_ICON_URL
+                        )
+                        for x in actors
+                    ]
+                if not notion_movive.get("IMDB"):
+                    movie["IMDB"] = get_imdb(_douban_link(movie))
                 properties = utils.get_properties(movie, movie_properties_type_dict)
+                print(f"更新{movie.get('电影名')}")
+                notion_helper.get_date_relation(properties, create_time)
                 notion_helper.update_page(
                     page_id=notion_movive.get("page_id"),
                     properties=properties
                 )
         else:
             print(f"插入{movie.get('电影名')}")
-            cover = subject.get("pic", {}).get("normal", "")
-            if cover and not cover.endswith('.webp'):
+            cover = subject.get("pic").get("normal")
+            if not cover.endswith('.webp'):
                 cover = cover.rsplit('.', 1)[0] + '.webp'
+            movie["封面"] = cover
+            movie["类型"] = subject.get("type")
             if subject.get("genres"):
-                movie["类型"] = subject.get("genres")
-            if subject.get("countries"):
-                movie["制片国家/地区"] = subject.get("countries")
-            if subject.get("year"):
-                movie["年份"] = str(subject.get("year"))
+                movie["分类"] = [
+                    notion_helper.get_relation_id(
+                        x, notion_helper.category_database_id, TAG_ICON_URL
+                    )
+                    for x in subject.get("genres")
+                ]
             if subject.get("actors"):
-                actors = []
-                for actor in subject.get("actors")[0:10]:
-                    name = actor.get("name", "") if isinstance(actor, dict) else str(actor)
-                    if name:
-                        actors.extend([n.strip() for n in name.split("/") if n.strip()])
-                movie["主演"] = actors[:15]
+                actors = subject.get("actors")[0:5]
+                movie["演员"] = [
+                    notion_helper.get_relation_id(
+                        x.get("name"), notion_helper.actor_database_id, USER_ICON_URL
+                    )
+                    for x in actors
+                ]
             if subject.get("directors"):
-                directors = []
-                for d in subject.get("directors")[0:5]:
-                    name = d.get("name", "") if isinstance(d, dict) else str(d)
-                    if name:
-                        directors.extend([n.strip() for n in name.split("/") if n.strip()])
-                movie["导演"] = directors[:10]
+                movie["导演"] = [
+                    notion_helper.get_relation_id(
+                        x.get("name"), notion_helper.director_database_id, USER_ICON_URL
+                    )
+                    for x in subject.get("directors")[0:5]
+                ]
+            # 首次插入时补充抓取 IMDB
+            movie["IMDB"] = get_imdb(_douban_link(movie))
             properties = utils.get_properties(movie, movie_properties_type_dict)
+            notion_helper.get_date_relation(properties, create_time)
             parent = {
                 "database_id": notion_helper.movie_database_id,
                 "type": "database_id",
             }
+            
+            # 将短评和简介作为页面正文块（Children）写入，与图书保持一致
             children = []
             if result.get("comment"):
                 children.extend([
@@ -269,28 +295,14 @@ def insert_movie(douban_name, notion_helper):
                         }
                     }
                 ])
-            icon_obj = get_icon(cover) if cover else None
+
             notion_helper.client.pages.create(
-                parent=parent, properties=properties, icon=icon_obj, children=children
+                parent=parent, properties=properties, icon=get_icon(cover), children=children
             )
 
 
+
 def get_imdb(link):
-    if not link:
-        return None
-    headers = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/104.0.0.0 Safari/537.36'}
-    try:
-        response = requests.get(link, headers=headers, timeout=DOUBAN_REQUEST_TIMEOUT)
-        response.raise_for_status()
-    except requests.RequestException:
-        # IMDb is optional enrichment; anti-bot responses must not discard the sync.
-        return None
-    soup = BeautifulSoup(response.content, features="lxml")
-    info = soup.find(id='info')
-    if info:
-        for span in info.find_all('span', {'class': 'pl'}):
-            if ('IMDb:' == span.string and span.next_sibling):
-                return span.next_sibling.string.strip()
     return None
 
 def get_first_publish_year(title, douban_url=""):

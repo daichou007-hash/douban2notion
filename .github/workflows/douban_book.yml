@@ -14,16 +14,16 @@ jobs:
     name: Sync
     runs-on: ubuntu-24.04
     env:
-        NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
-        BOOK_NOTION_TOKEN: ${{ secrets.BOOK_NOTION_TOKEN }}
-        NOTION_BOOK_URL: ${{ secrets.NOTION_BOOK_URL }}
-        BOOK_DATABASE_ID: ${{ secrets.BOOK_DATABASE_ID }}
-        DOUBAN_NAME: ${{ secrets.DOUBAN_NAME }}
-        DOUBAN_COOKIE: ${{ secrets.DOUBAN_COOKIE }}
-        AUTH_TOKEN: ${{ secrets.AUTH_TOKEN }}
-        YEAR: ${{ vars.YEAR }}
-        REF: ${{ github.ref }}
-        REPOSITORY: ${{ github.repository }}
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      BOOK_NOTION_TOKEN: ${{ secrets.BOOK_NOTION_TOKEN }}
+      NOTION_BOOK_URL: ${{ secrets.NOTION_BOOK_URL }}
+      BOOK_DATABASE_ID: ${{ secrets.BOOK_DATABASE_ID }}
+      DOUBAN_NAME: ${{ secrets.DOUBAN_NAME }}
+      DOUBAN_COOKIE: ${{ secrets.DOUBAN_COOKIE }}
+      AUTH_TOKEN: ${{ secrets.AUTH_TOKEN }}
+      YEAR: ${{ vars.YEAR }}
+      REF: ${{ github.ref }}
+      REPOSITORY: ${{ github.repository }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,40 +31,13 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: 3.9
+          python-version: "3.11"
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install .
+          pip install -e .
+
       - name: douban book sync
-        run: |
-          douban "book"
-      - name: Remove folder
-        run: rm -rf ./OUT_FOLDER/book
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config --global user.email "action@github.com"
-          git config --global user.name "GitHub Action"
-          ARTIFACT_BRANCH="heatmap-artifacts"
-          WORK_DIR="$(mktemp -d)"
-          REPO_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-
-          if git ls-remote --exit-code --heads "$REPO_URL" "$ARTIFACT_BRANCH" >/dev/null 2>&1; then
-            git clone --depth 1 --branch "$ARTIFACT_BRANCH" "$REPO_URL" "$WORK_DIR/repo"
-          else
-            git clone --depth 1 "$REPO_URL" "$WORK_DIR/repo"
-            cd "$WORK_DIR/repo"
-            git checkout --orphan "$ARTIFACT_BRANCH"
-            git rm -rf . >/dev/null 2>&1 || true
-            cd - >/dev/null
-          fi
-
-          mkdir -p "$WORK_DIR/repo/OUT_FOLDER"
-          cp -R OUT_FOLDER/. "$WORK_DIR/repo/OUT_FOLDER/" 2>/dev/null || true
-
-          cd "$WORK_DIR/repo"
-          git add OUT_FOLDER
-          git commit -m 'update heatmap artifacts' || echo "nothing to commit"
-          git push origin "HEAD:$ARTIFACT_BRANCH" || echo "nothing to push"
+        run: douban "book"

@@ -172,6 +172,7 @@ def insert_movie(douban_name, notion_helper):
     results = []
     for i in movie_status.keys():
         results.extend(fetch_subjects(douban_name, "movie", i))
+    results = results[:10]
     for result in results:
         movie = {}
         if not result:

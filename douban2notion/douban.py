@@ -338,8 +338,6 @@ def insert_book(douban_name,notion_helper):
         book["封面"] = cover
         if result.get("rating"):
             book["评分"] = rating.get(result.get("rating").get("value"))
-        if result.get("comment"):
-            book["短评"] = result.get("comment")
         item_key = _notion_item_key(_douban_link(book), book.get("书名"))
         notion_movive = notion_book_dict.get(item_key) if item_key else None
         if notion_movive is None:
@@ -363,7 +361,6 @@ def insert_book(douban_name,notion_helper):
 
         else:
             print(f"插入{book.get('书名')}")
-            book["简介"] = subject.get("intro")
             press = []
             for i in subject.get("press"):
                 press.extend(i.split(","))
@@ -384,9 +381,45 @@ if subject.get("author"):
                 "database_id": notion_helper.book_database_id,
                 "type": "database_id",
             }
+            children = []
+            if result.get("comment"):
+                children.extend([
+                    {
+                        "object": "block",
+                        "type": "heading_2",
+                        "heading_2": {
+                            "rich_text": [{"type": "text", "text": {"content": "我的短评"}}]
+                        }
+                    },
+                    {
+                        "object": "block",
+                        "type": "quote",
+                        "quote": {
+                            "rich_text": [{"type": "text", "text": {"content": result.get("comment")[:2000]}}]
+                        }
+                    }
+                ])
+            if subject.get("intro"):
+                children.extend([
+                    {
+                        "object": "block",
+                        "type": "heading_2",
+                        "heading_2": {
+                            "rich_text": [{"type": "text", "text": {"content": "内容简介"}}]
+                        }
+                    },
+                    {
+                        "object": "block",
+                        "type": "paragraph",
+                        "paragraph": {
+                            "rich_text": [{"type": "text", "text": {"content": subject.get("intro")[:2000]}}]
+                        }
+                    }
+                ])
             notion_helper.create_page(
-                parent=parent, properties=properties, icon=get_icon(cover)
+                parent=parent, properties=properties, icon=get_icon(cover), children=children
             )
+
 
      
 def main():

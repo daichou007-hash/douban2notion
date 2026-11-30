@@ -297,7 +297,7 @@ def get_imdb(link):
     return None
 
 def get_first_publish_year(title, douban_url=""):
-    search_title = re.split(r'[（(：:]', str(title))[0].strip()
+    search_title = re.split(r'[（(：:]', str(title)).strip()
     try:
         if douban_url:
             cookie = os.getenv("DOUBAN_COOKIE", "")
@@ -306,16 +306,18 @@ def get_first_publish_year(title, douban_url=""):
                 "Cookie": cookie
             }
             page_resp = requests.get(douban_url, headers=req_headers, timeout=10)
+            print(f"[初版查询] 豆瓣页面状态={page_resp.status_code}, 书名={search_title}")
             if page_resp.ok:
                 match = re.search(r'原作名:</span>\s*([^<\n]+)', page_resp.text)
                 if match:
                     search_title = match.group(1).strip()
-        # 優先使用 Google Books API 查詢最早出版年份（支援中英文書名）
+                    print(f"[初版查询] 提取到原作名={search_title}")
         gb_resp = requests.get(
             "https://googleapis.com",
-            params={"q": f'intitle:"{search_title}"', "orderBy": "newest", "maxResults": 10},
+            params={"q": search_title, "maxResults": 20},
             timeout=10
         )
+        print(f"[初版查询] GoogleBooks状态={gb_resp.status_code}")
         if gb_resp.ok:
             items = gb_resp.json().get("items", [])
             years = []
@@ -324,10 +326,11 @@ def get_first_publish_year(title, douban_url=""):
                 year_match = re.match(r'^(\d{4})', str(pub_date))
                 if year_match:
                     years.append(int(year_match.group(1)))
+            print(f"[初版查询] 找到年份列表={years}")
             if years:
                 return str(min(years))
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[初版查询] 发生异常: {e}")
     return ""
 
 

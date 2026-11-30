@@ -392,7 +392,7 @@ def insert_book(douban_name, notion_helper):
             pubdate = subject.get("pubdate")
             if pubdate:
                 book["出版年"] = pubdate[0] if isinstance(pubdate, list) else str(pubdate)
-            first_year = get_first_publish_year(book["书名"])
+            first_year = get_first_publish_year(book["书名"], book["豆瓣链接"])
             if first_year:
                 book["初版时间"] = first_year
             properties = utils.get_properties(book, book_properties_type_dict)

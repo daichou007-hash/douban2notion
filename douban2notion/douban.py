@@ -135,21 +135,6 @@ def fetch_subjects(user, type_, status):
         offset = page * 50
     return results
 
-@retry(stop_max_attempt_number=3, wait_fixed=5000)
-def fetch_subjects(user, type_, status):
-    offset = 0
-    page = 0
-    results = []
-    while True:
-        interests = _fetch_interest_page(user, type_, status, offset)
-        if not interests:
-            break
-        results.extend(interests)
-        print(f"size = {len(results)}")
-        page += 1
-        offset = page * 50
-    return results
-
 
 @retry(stop_max_attempt_number=3, wait_fixed=5000)
 def fetch_reviews(user, type_):

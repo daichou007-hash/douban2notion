@@ -296,7 +296,7 @@ def get_imdb(link):
                 return span.next_sibling.string.strip()
     return None
 
-def insert_book(douban_name,notion_helper):
+def insert_book(douban_name, notion_helper):
     notion_books = notion_helper.query_all(database_id=notion_helper.book_database_id)
     notion_book_dict = {}
     for i in notion_books:
@@ -325,8 +325,7 @@ def insert_book(douban_name,notion_helper):
         subject = result.get("subject")
         book["书名"] = subject.get("title")
         create_time = result.get("create_time")
-        create_time = pendulum.parse(create_time,tz=utils.tz)
-        #时间上传到Notion会丢掉秒的信息，这里直接将秒设置为0
+        create_time = pendulum.parse(create_time, tz=utils.tz)
         create_time = create_time.replace(second=0)
         book["日期"] = create_time.int_timestamp
         book["豆瓣"] = subject.get("url")
@@ -347,18 +346,16 @@ def insert_book(douban_name,notion_helper):
                 notion_movive.get("封面") is None
                 or notion_movive.get("封面") != book.get("封面")
                 or notion_movive.get("日期") != book.get("日期")
-                or notion_movive.get("短评") != book.get("短评")
                 or notion_movive.get("状态") != book.get("状态")
                 or notion_movive.get("评分") != book.get("评分")
             ):
                 print(f"更新{book.get('书名')}")
                 properties = utils.get_properties(book, book_properties_type_dict)
-                notion_helper.get_date_relation(properties,create_time)
+                notion_helper.get_date_relation(properties, create_time)
                 notion_helper.update_page(
                     page_id=notion_movive.get("page_id"),
                     properties=properties
-            )
-
+                )
         else:
             print(f"插入{book.get('书名')}")
             press = []
@@ -366,17 +363,10 @@ def insert_book(douban_name,notion_helper):
                 press.extend(i.split(","))
             book["出版社"] = press
             book["类型"] = subject.get("type")
-            if result.get("tags"):
-                book["分类"] = [
-                    notion_helper.get_relation_id(
-                        x, notion_helper.category_database_id, TAG_ICON_URL
-                    )
-                    for x in result.get("tags")
-                ]
-if subject.get("author"):
-    book["作者"] = subject.get("author")[0:100]
+            if subject.get("author"):
+                book["作者"] = subject.get("author")[0:100]
             properties = utils.get_properties(book, book_properties_type_dict)
-            notion_helper.get_date_relation(properties,create_time)
+            notion_helper.get_date_relation(properties, create_time)
             parent = {
                 "database_id": notion_helper.book_database_id,
                 "type": "database_id",

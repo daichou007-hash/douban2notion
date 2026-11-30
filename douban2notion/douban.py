@@ -175,137 +175,147 @@ def insert_movie(douban_name, notion_helper):
     for i in movie_status.keys():
         results.extend(fetch_subjects(douban_name, "movie", i))
     for result in results:
-        movie = {}
-        if not result:
+        if not result or not result.get("subject"):
             continue
         subject = result.get("subject")
-        movie["电影名"] = subject.get("title")
-        create_time = result.get("create_time")
-        create_time = pendulum.parse(create_time, tz=utils.tz)
-        create_time = create_time.replace(second=0)
-        movie["日期"] = create_time.int_timestamp
-        movie["豆瓣链接"] = subject.get("url")
-        movie["状态"] = movie_status.get(result.get("status"))
-        if result.get("rating"):
-            movie["评分"] = rating.get(result.get("rating").get("value"))
-        
-        # 提取“年份”（你的 config.py 中为 RICH_TEXT 文本类型）
-        if subject.get("year"):
-            movie["年份"] = str(subject.get("year")).strip()
-        
-        # 提取“制片国家/地区”（你的 config.py 中为 MULTI_SELECT 多选类型）
-        if subject.get("countries"):
-            movie["制片国家/地区"] = [
-                x.strip().replace(",", " ")
-                for x in subject.get("countries")
-                if x and x.strip()
-            ]
-        
-        item_key = _notion_item_key(_douban_link(movie), movie.get("电影名"))
-        notion_movive = notion_movie_dict.get(item_key) if item_key else None
-        if notion_movive is None:
-            notion_movive = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
-        
-        if item_key and notion_movive:
-            # 只要状态、年份、国家等任一字段缺失或变动，即自动补齐更新
-            if (
-                notion_movive.get("日期") != movie.get("日期")
-                or notion_movive.get("状态") != movie.get("状态")
-                or notion_movive.get("评分") != movie.get("评分")
-                or not notion_movive.get("主演")
-                or (movie.get("年份") and not notion_movive.get("年份"))
-                or (movie.get("制片国家/地区") and not notion_movive.get("制片国家/地区"))
-            ):
-                if not notion_movive.get("主演") and subject.get("actors"):
+        title = subject.get("title") or "未知电影"
+        try:
+            movie = {}
+            movie["电影名"] = title
+            create_time = result.get("create_time")
+            if create_time:
+                create_time = pendulum.parse(create_time, tz=utils.tz)
+                create_time = create_time.replace(second=0)
+                movie["日期"] = create_time.int_timestamp
+            else:
+                create_time = None
+
+            movie["豆瓣链接"] = subject.get("url")
+            movie["状态"] = movie_status.get(result.get("status"))
+            if result.get("rating"):
+                movie["评分"] = rating.get(result.get("rating").get("value"))
+            
+            if subject.get("year"):
+                movie["年份"] = str(subject.get("year")).strip()
+            
+            if subject.get("countries"):
+                movie["制片国家/地区"] = [
+                    x.strip().replace(",", " ")
+                    for x in subject.get("countries")
+                    if x and x.strip()
+                ]
+            
+            item_key = _notion_item_key(_douban_link(movie), movie.get("电影名"))
+            notion_movive = notion_movie_dict.get(item_key) if item_key else None
+            if notion_movive is None:
+                notion_movive = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
+            
+            if item_key and notion_movive:
+                if (
+                    notion_movive.get("日期") != movie.get("日期")
+                    or notion_movive.get("状态") != movie.get("状态")
+                    or notion_movive.get("评分") != movie.get("评分")
+                    or not notion_movive.get("主演")
+                    or (movie.get("年份") and not notion_movive.get("年份"))
+                    or (movie.get("制片国家/地区") and not notion_movive.get("制片国家/地区"))
+                ):
+                    if not notion_movive.get("主演") and subject.get("actors"):
+                        movie["主演"] = [
+                            x.get("name").strip().replace(",", " ")
+                            for x in subject.get("actors")[0:5]
+                            if x and x.get("name") and x.get("name").strip()
+                        ]
+                    properties = utils.get_properties(movie, movie_properties_type_dict)
+                    print(f"更新{movie.get('电影名')}")
+                    if create_time:
+                        notion_helper.get_date_relation(properties, create_time)
+                    notion_helper.update_page(
+                        page_id=notion_movive.get("page_id"),
+                        properties=properties
+                    )
+            else:
+                print(f"插入{movie.get('电影名')}")
+                # 安全获取封面，防止 pic 为 None 时崩溃
+                pic_info = subject.get("pic") or {}
+                cover = pic_info.get("normal") if isinstance(pic_info, dict) else None
+                if cover and not cover.endswith('.webp'):
+                    cover = cover.rsplit('.', 1)[0] + '.webp'
+                
+                if subject.get("genres"):
+                    movie["类型"] = [x.strip().replace(",", " ") for x in subject.get("genres") if x and x.strip()]
+                
+                if subject.get("actors"):
                     movie["主演"] = [
                         x.get("name").strip().replace(",", " ")
                         for x in subject.get("actors")[0:5]
-                        if x.get("name") and x.get("name").strip()
+                        if x and x.get("name") and x.get("name").strip()
                     ]
+                
+                if subject.get("directors"):
+                    movie["导演"] = [
+                        x.get("name").strip().replace(",", " ")
+                        for x in subject.get("directors")[0:5]
+                        if x and x.get("name") and x.get("name").strip()
+                    ]
+
+                if result.get("tags"):
+                    movie["标签"] = [x.strip().replace(",", " ") for x in result.get("tags") if x and x.strip()]
+
                 properties = utils.get_properties(movie, movie_properties_type_dict)
-                print(f"更新{movie.get('电影名')}")
-                notion_helper.get_date_relation(properties, create_time)
-                notion_helper.update_page(
-                    page_id=notion_movive.get("page_id"),
-                    properties=properties
+                if create_time:
+                    notion_helper.get_date_relation(properties, create_time)
+                parent = {
+                    "database_id": notion_helper.movie_database_id,
+                    "type": "database_id",
+                }
+                
+                children = []
+                if result.get("comment"):
+                    children.extend([
+                        {
+                            "object": "block",
+                            "type": "heading_2",
+                            "heading_2": {
+                                "rich_text": [{"type": "text", "text": {"content": "我的短评"}}]
+                            }
+                        },
+                        {
+                            "object": "block",
+                            "type": "quote",
+                            "quote": {
+                                "rich_text": [{"type": "text", "text": {"content": str(result.get("comment"))[:2000]}}]
+                            }
+                        }
+                    ])
+                if subject.get("intro"):
+                    children.extend([
+                        {
+                            "object": "block",
+                            "type": "heading_2",
+                            "heading_2": {
+                                "rich_text": [{"type": "text", "text": {"content": "剧情简介"}}]
+                            }
+                        },
+                        {
+                            "object": "block",
+                            "type": "paragraph",
+                            "paragraph": {
+                                "rich_text": [{"type": "text", "text": {"content": str(subject.get("intro"))[:2000]}}]
+                            }
+                        }
+                    ])
+
+                notion_helper.client.pages.create(
+                    parent=parent,
+                    properties=notion_helper._filter_database_properties(
+                        notion_helper.movie_database_id, properties
+                    ),
+                    icon=get_icon(cover) if cover else None,
+                    children=children,
                 )
-        else:
-            print(f"插入{movie.get('电影名')}")
-            cover = subject.get("pic", {}).get("normal")
-            if cover and not cover.endswith('.webp'):
-                cover = cover.rsplit('.', 1) + '.webp'
-            
-            if subject.get("genres"):
-                movie["类型"] = [x.strip().replace(",", " ") for x in subject.get("genres") if x and x.strip()]
-            
-            if subject.get("actors"):
-                movie["主演"] = [
-                    x.get("name").strip().replace(",", " ")
-                    for x in subject.get("actors")[0:5]
-                    if x.get("name") and x.get("name").strip()
-                ]
-            
-            if subject.get("directors"):
-                movie["导演"] = [
-                    x.get("name").strip().replace(",", " ")
-                    for x in subject.get("directors")[0:5]
-                    if x.get("name") and x.get("name").strip()
-                ]
-
-            if result.get("tags"):
-                movie["标签"] = [x.strip().replace(",", " ") for x in result.get("tags") if x and x.strip()]
-
-            properties = utils.get_properties(movie, movie_properties_type_dict)
-            notion_helper.get_date_relation(properties, create_time)
-            parent = {
-                "database_id": notion_helper.movie_database_id,
-                "type": "database_id",
-            }
-            
-            children = []
-            if result.get("comment"):
-                children.extend([
-                    {
-                        "object": "block",
-                        "type": "heading_2",
-                        "heading_2": {
-                            "rich_text": [{"type": "text", "text": {"content": "我的短评"}}]
-                        }
-                    },
-                    {
-                        "object": "block",
-                        "type": "quote",
-                        "quote": {
-                            "rich_text": [{"type": "text", "text": {"content": result.get("comment")[:2000]}}]
-                        }
-                    }
-                ])
-            if subject.get("intro"):
-                children.extend([
-                    {
-                        "object": "block",
-                        "type": "heading_2",
-                        "heading_2": {
-                            "rich_text": [{"type": "text", "text": {"content": "剧情简介"}}]
-                        }
-                    },
-                    {
-                        "object": "block",
-                        "type": "paragraph",
-                        "paragraph": {
-                            "rich_text": [{"type": "text", "text": {"content": subject.get("intro")[:2000]}}]
-                        }
-                    }
-                ])
-
-            notion_helper.client.pages.create(
-                parent=parent,
-                properties=notion_helper._filter_database_properties(
-                    notion_helper.movie_database_id, properties
-                ),
-                icon=get_icon(cover) if cover else None,
-                children=children,
-            )
+        except Exception as e:
+            print(f"⚠️ 处理电影《{title}》时跳过，原因: {e}")
+            continue
 
 
 def get_first_publish_year(title, douban_url=""):

@@ -15,7 +15,7 @@ book_properties_type_dict = {
     "短评":RICH_TEXT,
     "ISBN":RICH_TEXT,
     "豆瓣链接":URL,
-    "作者":RELATION,
+    "作者":MULTI_SELECT,
     "评分":SELECT,
     "封面":FILES,
     "分类":RELATION,

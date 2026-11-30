@@ -297,7 +297,8 @@ def get_imdb(link):
     return None
 
 def get_first_publish_year(title, douban_url=""):
-    search_title = re.split(r'[（(：:]', str(title))[0].strip()
+    search_title = re.split(r'[（(：:]', str(title)).strip()
+    is_en = False
     try:
         if douban_url:
             cookie = os.getenv("DOUBAN_COOKIE", "")
@@ -310,21 +311,34 @@ def get_first_publish_year(title, douban_url=""):
                 match = re.search(r'原作名:</span>\s*([^<\n]+)', page_resp.text)
                 if match:
                     search_title = match.group(1).strip()
-        # 去掉英文書名中的冒號與問號干擾，提高 Open Library 命中率
-        clean_en_title = re.sub(r'[?:!]', ' ', search_title).strip()
-        resp = requests.get(
-            "https://openlibrary.org",
-            params={"title": clean_en_title, "limit": 5},
+                    is_en = True
+        # 使用穩定度極高的維基百科 API 查詢書籍條目簡介中的出版年份
+        wiki_domain = "en.wikipedia.org" if is_en else "zh.wikipedia.org"
+        wiki_headers = {"User-Agent": "DoubanToNotionBot/1.0 (https://github.com)"}
+        wiki_resp = requests.get(
+            f"https://{wiki_domain}/w/api.php",
+            params={
+                "action": "query",
+                "list": "search",
+                "srsearch": f"{search_title} book",
+                "format": "json",
+                "srlimit": 3
+            },
+            headers=wiki_headers,
             timeout=10
         )
-        if resp.ok:
-            docs = resp.json().get("docs", [])
-            years = [d.get("first_publish_year") for d in docs if d.get("first_publish_year")]
-            if years:
-                return str(min(years))
+        if wiki_resp.ok and wiki_resp.text.strip():
+            results = wiki_resp.json().get("query", {}).get("search", [])
+            for item in results:
+                snippet = re.sub(r'<[^>]+>', '', item.get("snippet", ""))
+                year_match = re.search(r'\b(1[89]\d{2}|20[0-2]\d)\b', snippet)
+                if year_match:
+                    print(f"[初版查询] 维基百科命中年份={year_match.group(1)}")
+                    return year_match.group(1)
     except Exception as e:
         print(f"[初版查询] 发生异常: {e}")
     return ""
+
 
 
 def insert_book(douban_name, notion_helper):

@@ -37,7 +37,7 @@ BOOK_ICON_URL = "https://www.notion.so/icons/book_gray.svg"
 
 movie_properties_type_dict = {
     "电影名":TITLE,
-    "导演":MULTI_SELECT,
+    "导演":RELATION,
     "编剧":MULTI_SELECT,
     "主演":RELATION,
     "制片国家/地区":MULTI_SELECT,

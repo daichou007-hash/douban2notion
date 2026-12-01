@@ -250,7 +250,7 @@ class NotionHelper:
         if len(response.get("results")) == 0:
             parent = {"database_id": id, "type": "database_id"}
             properties[title_prop_name] = get_title(name)
-            page_id = self.client.pages.create(parent=parent, properties=properties, icon=get_icon(icon)).get("id")
+            page_id = self.client.pages.create(parent=parent, properties=properties, icon=get_icon(icon) if icon else None).get("id")
         else:
             page_id = response.get("results")[0].get("id")
             

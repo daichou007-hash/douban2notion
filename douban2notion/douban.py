@@ -15,7 +15,7 @@ from retrying import retry
 
 from douban2notion.notion_helper import NotionHelper
 from douban2notion import utils
-from douban2notion.config import movie_properties_type_dict, book_properties_type_dict
+from douban2notion.config import movie_properties_type_dict, book_properties_type_dict, USER_ICON_URL
 from douban2notion.utils import get_icon
 from dotenv import load_dotenv
 

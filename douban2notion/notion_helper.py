@@ -37,7 +37,15 @@ def _rate_limit_wait_seconds(error, attempt):
 
 
 class RateLimitedNotionClient(Client):
-    def __init__(self, *, min_request_interval=1.0 / NOTION_REQUESTS_PER_SECOND, max_rate_limit_retries=NOTION_RATE_LIMIT_MAX_RETRIES, **kwargs):
+    """Keep Notion writes below the API limit and retry sustained 429s."""
+
+    def __init__(
+        self,
+        *,
+        min_request_interval=1.0 / NOTION_REQUESTS_PER_SECOND,
+        max_rate_limit_retries=NOTION_RATE_LIMIT_MAX_RETRIES,
+        **kwargs,
+    ):
         self._min_request_interval = max(float(min_request_interval), 0.0)
         self._max_rate_limit_retries = max(int(max_rate_limit_retries), 0)
         self._last_request_at = float("-inf")
@@ -57,7 +65,10 @@ class RateLimitedNotionClient(Client):
             try:
                 return super().request(*args, **kwargs)
             except APIResponseError as error:
-                if getattr(error, "code", None) != APIErrorCode.RateLimited or attempt >= self._max_rate_limit_retries:
+                if (
+                    getattr(error, "code", None) != APIErrorCode.RateLimited
+                    or attempt >= self._max_rate_limit_retries
+                ):
                     raise
                 time.sleep(_rate_limit_wait_seconds(error, attempt))
         raise AssertionError("unreachable")
@@ -148,6 +159,44 @@ class NotionHelper:
             if "has_children" in child and child["has_children"]:
                 self.search_database(child["id"])
 
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def update_heatmap(self, block_id, url):
+        return self.client.blocks.update(block_id=block_id, embed={"url": url})
+
+    def get_week_relation_id(self, date):
+        year = date.isocalendar().year
+        week = date.isocalendar().week
+        week = f"{year}年第{week}周"
+        start, end = get_first_and_last_day_of_week(date)
+        properties = {"日期": get_date(format_date(start), format_date(end))}
+        return self.get_relation_id(week, self.week_database_id, TARGET_ICON_URL, properties)
+
+    def get_month_relation_id(self, date):
+        month = date.strftime("%Y年%-m月")
+        start, end = get_first_and_last_day_of_month(date)
+        properties = {"日期": get_date(format_date(start), format_date(end))}
+        return self.get_relation_id(month, self.month_database_id, TARGET_ICON_URL, properties)
+
+    def get_year_relation_id(self, date):
+        year = date.strftime("%Y")
+        start, end = get_first_and_last_day_of_year(date)
+        properties = {"日期": get_date(format_date(start), format_date(end))}
+        return self.get_relation_id(year, self.year_database_id, TARGET_ICON_URL, properties)
+
+    def get_day_relation_id(self, date):
+        new_date = date.replace(hour=0, minute=0, second=0, microsecond=0)
+        day = new_date.strftime("%Y年%m月%d日")
+        properties = {"日期": get_date(format_date(date))}
+        relation_getters = (
+            ("年", self.year_database_id, self.get_year_relation_id),
+            ("月", self.month_database_id, self.get_month_relation_id),
+            ("周", self.week_database_id, self.get_week_relation_id),
+        )
+        for name, database_id, getter in relation_getters:
+            if database_id and self._supports_relation_property(self.day_database_id, name):
+                properties[name] = get_relation([getter(new_date)])
+        return self.get_relation_id(day, self.day_database_id, TARGET_ICON_URL, properties)
+
     def _get_database_properties(self, database_id):
         if not database_id:
             return {}
@@ -208,5 +257,91 @@ class NotionHelper:
         self.__cache[key] = page_id
         return page_id
 
-    # ... 其他原有方法保持不变，如 get_week_relation_id, update_page 等 ...
-    # (因为篇幅原因，这里没贴全，请直接把原有的这些方法保留即可)
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def update_book_page(self, page_id, properties):
+        return self.client.pages.update(
+            page_id=page_id,
+            properties=self._filter_database_properties(self.target_database_id, properties),
+        )
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def update_page(self, page_id, properties):
+        return self.client.pages.update(
+            page_id=page_id,
+            properties=self._filter_database_properties(self.target_database_id, properties),
+        )
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def create_page(self, parent, properties, icon):
+        return self.client.pages.create(
+            parent=parent,
+            properties=self._filter_database_properties(parent.get("database_id"), properties),
+            icon=icon,
+        )
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def query(self, **kwargs):
+        kwargs = {k: v for k, v in kwargs.items() if v}
+        return self.client.databases.query(**kwargs)
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def get_block_children(self, id):
+        response = self.client.blocks.children.list(id)
+        return response.get("results")
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def append_blocks(self, block_id, children):
+        return self.client.blocks.children.append(block_id=block_id, children=children)
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def append_blocks_after(self, block_id, children, after):
+        return self.client.blocks.children.append(block_id=block_id, children=children, after=after)
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def delete_block(self, block_id):
+        return self.client.blocks.delete(block_id=block_id)
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def query_all_by_book(self, database_id, filter):
+        results = []
+        has_more = True
+        start_cursor = None
+        while has_more:
+            response = self.client.databases.query(
+                database_id=database_id,
+                filter=filter,
+                start_cursor=start_cursor,
+                page_size=100,
+            )
+            start_cursor = response.get("next_cursor")
+            has_more = response.get("has_more")
+            results.extend(response.get("results"))
+        return results
+
+    @retry(stop_max_attempt_number=3, wait_fixed=5000)
+    def query_all(self, database_id):
+        """获取database中所有的数据"""
+        results = []
+        has_more = True
+        start_cursor = None
+        while has_more:
+            response = self.client.databases.query(
+                database_id=database_id,
+                start_cursor=start_cursor,
+                page_size=100,
+            )
+            start_cursor = response.get("next_cursor")
+            has_more = response.get("has_more")
+            results.extend(response.get("results"))
+        return results
+
+    def get_date_relation(self, properties, date):
+        relation_getters = (
+            ("年", self.year_database_id, self.get_year_relation_id),
+            ("月", self.month_database_id, self.get_month_relation_id),
+            ("周", self.week_database_id, self.get_week_relation_id),
+            ("日", self.day_database_id, self.get_day_relation_id),
+        )
+        for name, database_id, getter in relation_getters:
+            if database_id and self._supports_relation_property(self.target_database_id, name):
+                properties[name] = get_relation([getter(date)])

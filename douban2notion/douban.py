@@ -244,10 +244,25 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
 
                 if subject.get("genres"):
                     movie["类型"] = [x.strip().replace(",", " ") for x in subject["genres"] if x and x.strip()]
-                if subject.get("actors"):
-                    movie["主演"] = [a["name"].strip().replace(",", " ") for a in subject["actors"][:5] if a and a.get("name")]
-                if subject.get("directors"):
-                    movie["导演"] = [d["name"].strip().replace(",", " ") for d in subject["directors"][:5] if d and d.get("name")]
+            # 处理导演
+               if subject.get("directors") and notion_helper.actor_database_id:
+                  dir_ids = []
+                  for d in subject["directors"]:
+                      name = d.get("name", "").strip()
+                      if name:
+                         pid = notion_helper.get_relation_id(name, notion_helper.actor_database_id, "")
+                         if pid: dir_ids.append({"id": pid})
+                  if dir_ids: properties["导演"] = {"relation": dir_ids}
+
+            # 处理主演
+           if subject.get("actors") and notion_helper.actor_database_id:
+                act_ids = []
+                for a in subject["actors"][:5]:
+                    name = a.get("name", "").strip()
+                    if name:
+                        pid = notion_helper.get_relation_id(name, notion_helper.actor_database_id, "")
+                        if pid: act_ids.append({"id": pid})
+                if act_ids: properties["主演"] = {"relation": act_ids}
                 if result.get("tags"):
                     movie["标签"] = [x.strip().replace(",", " ") for x in result["tags"] if x and x.strip()]
 

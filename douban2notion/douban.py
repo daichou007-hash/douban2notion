@@ -142,7 +142,7 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
                 for d in subject["directors"]:
                     name = d.get("name", "").strip()
                     if name:
-                        pid = notion_helper.get_relation_id(name, notion_helper.actor_database_id, "")
+                        pid = notion_helper.get_relation_id(name, notion_helper.actor_database_id, USER_ICON_URL)
                         if pid: dir_ids.append({"id": pid})
                 if dir_ids: properties["导演"] = {"relation": dir_ids}
 

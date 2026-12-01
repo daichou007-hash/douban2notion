@@ -18,6 +18,7 @@ jobs:
       MOVIE_NOTION_TOKEN: ${{ secrets.MOVIE_NOTION_TOKEN }}
       NOTION_MOVIE_URL: ${{ secrets.NOTION_MOVIE_URL }}
       MOVIE_DATABASE_ID: ${{ secrets.MOVIE_DATABASE_ID }}
+      ACTOR_DATABASE_ID: ${{ secrets.ACTOR_DATABASE_ID }}
       DOUBAN_NAME: ${{ secrets.DOUBAN_NAME }}
       DOUBAN_COOKIE: ${{ secrets.DOUBAN_COOKIE }}
       AUTH_TOKEN: ${{ secrets.AUTH_TOKEN }}

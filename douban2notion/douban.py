@@ -82,15 +82,36 @@ def fetch_subjects(user: str, type_: str, status: str) -> list[dict]:
         offset += len(interests)
     return results
 
-
-@retry(stop_max_attempt_number=3, wait_fixed=5000)
-def fetch_movie_detail(subject_id: str) -> dict[str, Any]:
-    if subject_id in SUBJECT_DETAIL_CACHE:
-        return SUBJECT_DETAIL_CACHE[subject_id]
-    payload = _frodo_get(f"/api/v2/movie/{subject_id}")
-    SUBJECT_DETAIL_CACHE[subject_id] = payload
-    return payload
-
+@retry(stop_max_attempt_number=2, wait_fixed=5000)
+def fetch_movie_detail(subject_id: str, subject_type: str = "movie") -> dict[str, Any]:
+    """获取电影/剧集详情（含完整内容简介 intro）"""
+    cache_key = f"{subject_type}_{subject_id}"
+    if cache_key in SUBJECT_DETAIL_CACHE:
+        return SUBJECT_DETAIL_CACHE[cache_key]
+    
+    # 区分电影和剧集
+    path_type = "tv" if subject_type == "tv" else "movie"
+    
+    # 先尝试标准接口，失败则尝试 subject 接口
+    paths_to_try = [
+        f"/api/v2/{path_type}/{subject_id}",
+        f"/api/v2/{path_type}/subject/{subject_id}"
+    ]
+    
+    last_error = None
+    for path in paths_to_try:
+        try:
+            payload = _frodo_get(path)
+            if payload and "intro" in payload:
+                SUBJECT_DETAIL_CACHE[cache_key] = payload
+                return payload
+        except Exception as e:
+            last_error = e
+            continue
+            
+    # 如果全都失败了，返回空字典，不让外层崩溃
+    print(f"⚠️ 详情接口风控拦截或不存在: {subject_id}, 错误: {last_error}")
+    return {}
 
 def _split_text_chunks(text: str, max_len: int = 1900) -> list[str]:
     cleaned = (text or "").strip()
@@ -268,8 +289,11 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
 
             need_intro = (existing is None) or (not _has_intro_block(notion_helper, existing["page_id"]))
             if not intro and need_intro and subject_id:
-                detail = fetch_movie_detail(subject_id)
-                intro = (detail.get("intro") or "").strip()
+                subject_type = subject.get("type", "movie")
+                detail = fetch_movie_detail(subject_id, subject_type)
+                intro = (detail.get("intro") or "").strip() if detail else ""
+                if not intro:
+                    print(f"⚠️ 未能获取《{title}》的剧情简介（接口风控），但继续同步基础信息")
 
             if existing:
                 print(f"更新{movie['电影名']}")

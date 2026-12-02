@@ -309,7 +309,7 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
             print(f"⚠️ 处理《{title}》时跳过，原因: {e}")
 
 
-# ========== 图书同步（补充完整逻辑） ==========
+# ========== 图书同步 ==========
 def insert_book(douban_name: str, notion_helper: NotionHelper) -> None:
     notion_books = notion_helper.query_all(database_id=notion_helper.book_database_id)
     notion_book_dict = {}
@@ -381,6 +381,14 @@ def insert_book(douban_name: str, notion_helper: NotionHelper) -> None:
                 if create_time:
                     notion_helper.get_date_relation(properties, create_time)
                 notion_helper.update_page(page_id=existing["page_id"], properties=properties)
+
+                # 补充：如果已存在的图书缺少内容简介，则追加
+                intro = (subject.get("intro") or "").strip()
+                if intro and not _has_intro_block(notion_helper, existing["page_id"]):
+                    intro_blocks = _build_paragraph_blocks(intro)
+                    if intro_blocks:
+                        blocks = [_build_heading_block("内容简介"), *intro_blocks]
+                        notion_helper.append_blocks(block_id=existing["page_id"], children=blocks)
         else:
             print(f"插入{book.get('书名')}")
             
@@ -403,17 +411,20 @@ def insert_book(douban_name: str, notion_helper: NotionHelper) -> None:
             if create_time:
                 notion_helper.get_date_relation(properties, create_time)
 
+            # 修复：构建正文块时使用分段逻辑，彻底解决 2000 字符超限报错
             children = []
             if result.get("comment"):
-                children.extend([
-                    {"object": "block", "type": "heading_2", "heading_2": {"rich_text": [{"type": "text", "text": {"content": "我的短评"}}]}},
-                    {"object": "block", "type": "quote", "quote": {"rich_text": [{"type": "text", "text": {"content": str(result["comment"])[:2000]}}]}},
-                ])
+                children.append(_build_heading_block("我的短评"))
+                for chunk in _split_text_chunks(str(result["comment"]), 1900):
+                    children.append({
+                        "object": "block",
+                        "type": "quote",
+                        "quote": {"rich_text": [{"type": "text", "text": {"content": chunk}}]},
+                    })
+                    
             if subject.get("intro"):
-                children.extend([
-                    {"object": "block", "type": "heading_2", "heading_2": {"rich_text": [{"type": "text", "text": {"content": "内容简介"}}]}},
-                    {"object": "block", "type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "text": {"content": str(subject["intro"])[:2000]}}]}},
-                ])
+                children.append(_build_heading_block("内容简介"))
+                children.extend(_build_paragraph_blocks(str(subject["intro"])))
 
             notion_helper.client.pages.create(
                 parent={"database_id": notion_helper.book_database_id, "type": "database_id"},

@@ -39,6 +39,7 @@ FRODO_HEADERS = {
 DOUBAN_REQUEST_TIMEOUT = (20, 60)
 rating = {1: "⭐️", 2: "⭐️⭐️", 3: "⭐️⭐️⭐️", 4: "⭐️⭐️⭐️⭐️", 5: "⭐️⭐️⭐️⭐️⭐️"}
 movie_status = {"mark": "想看", "doing": "在看", "done": "看过"}
+book_status = {"mark": "想读", "doing": "在读", "done": "读过"}
 SUBJECT_DETAIL_CACHE: dict[str, dict[str, Any]] = {}
 
 
@@ -84,7 +85,6 @@ def fetch_subjects(user: str, type_: str, status: str) -> list[dict]:
 
 @retry(stop_max_attempt_number=3, wait_fixed=5000)
 def fetch_movie_detail(subject_id: str) -> dict[str, Any]:
-    """获取电影详情（含完整内容简介 intro）"""
     if subject_id in SUBJECT_DETAIL_CACHE:
         return SUBJECT_DETAIL_CACHE[subject_id]
     payload = _frodo_get(f"/api/v2/movie/{subject_id}")
@@ -93,7 +93,6 @@ def fetch_movie_detail(subject_id: str) -> dict[str, Any]:
 
 
 def _split_text_chunks(text: str, max_len: int = 1900) -> list[str]:
-    """按段落保留换行并切分为不超过 Notion 2000 字符限制的片段"""
     cleaned = (text or "").strip()
     if not cleaned:
         return []
@@ -111,9 +110,7 @@ def _build_heading_block(title: str) -> dict[str, Any]:
     return {
         "object": "block",
         "type": "heading_2",
-        "heading_2": {
-            "rich_text": [{"type": "text", "text": {"content": title}}]
-        },
+        "heading_2": {"rich_text": [{"type": "text", "text": {"content": title}}]},
     }
 
 
@@ -122,16 +119,13 @@ def _build_paragraph_blocks(text: str) -> list[dict[str, Any]]:
         {
             "object": "block",
             "type": "paragraph",
-            "paragraph": {
-                "rich_text": [{"type": "text", "text": {"content": chunk}}]
-            },
+            "paragraph": {"rich_text": [{"type": "text", "text": {"content": chunk}}]},
         }
         for chunk in _split_text_chunks(text)
     ]
 
 
 def _build_movie_body_blocks(comment: str, intro: str) -> list[dict[str, Any]]:
-    """构建页面正文区块：我的短评在上方，内容简介在下方（与图书页排版保持一致）"""
     blocks: list[dict[str, Any]] = []
     comment_blocks = _build_paragraph_blocks(comment)
     if comment_blocks:
@@ -154,27 +148,19 @@ def _extract_heading_text(block: dict[str, Any]) -> str:
     return ""
 
 
-def _sync_movie_body_blocks(
-    notion_helper: NotionHelper,
-    page_id: str,
-    comment: str,
-    intro: str,
-) -> None:
-    """为已有电影页面补齐“我的短评”（上方）与“内容简介”（下方），避免重复添加"""
+def _sync_movie_body_blocks(notion_helper: NotionHelper, page_id: str, comment: str, intro: str) -> None:
     existing_blocks = notion_helper.get_block_children(page_id) or []
     existing_headings = {_extract_heading_text(b) for b in existing_blocks}
 
     has_comment_section = any(h in existing_headings for h in ("我的短评", "短评"))
     has_intro_section = "内容简介" in existing_headings
 
-    # 如果页面还没有短评且本次有短评，且页面里还没有内容简介，直接按“短评在上、简介在下”顺序追加
     if not has_comment_section and not has_intro_section:
         blocks = _build_movie_body_blocks(comment, intro)
         if blocks:
             notion_helper.append_blocks(block_id=page_id, children=blocks)
         return
 
-    # 如果页面已有短评/长评，但缺少“内容简介”，直接追加在页面最下方（即短评/长评下面）
     if not has_intro_section:
         intro_blocks = _build_paragraph_blocks(intro)
         if intro_blocks:
@@ -245,12 +231,10 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
             if countries:
                 movie["制片国家/地区"] = [str(x).strip().replace(",", " ") for x in countries if x]
 
-            # 基础属性构建
             properties = utils.get_properties(movie, movie_properties_type_dict)
             if create_time:
                 notion_helper.get_date_relation(properties, create_time)
 
-            # 🌟 核心：处理导演 (关联到演员库)
             if subject.get("directors") and notion_helper.actor_database_id:
                 dir_ids = []
                 for d in subject["directors"]:
@@ -262,7 +246,6 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
                 if dir_ids:
                     properties["导演"] = {"relation": dir_ids}
 
-            # 🌟 核心：处理主演 (关联到演员库)
             if subject.get("actors") and notion_helper.actor_database_id:
                 act_ids = []
                 for a in subject["actors"][:5]:
@@ -279,12 +262,10 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
             if existing is None:
                 existing = notion_movie_dict.get(("title", str(movie.get("电影名") or "").strip()))
 
-            # 获取短评与电影内容简介
             comment = (result.get("comment") or "").strip()
             intro = (subject.get("intro") or "").strip()
             subject_id = str(subject.get("id") or "").strip()
 
-            # 仅当新插入或已有页面尚未写入“内容简介”时才请求详情接口，节省请求次数
             need_intro = (existing is None) or (not _has_intro_block(notion_helper, existing["page_id"]))
             if not intro and need_intro and subject_id:
                 detail = fetch_movie_detail(subject_id)
@@ -306,7 +287,6 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
                 if result.get("tags"):
                     movie["标签"] = [x.strip().replace(",", " ") for x in result["tags"] if x and x.strip()]
 
-                # 补充插入时的其他字段
                 insert_props = utils.get_properties(movie, movie_properties_type_dict)
                 if create_time:
                     notion_helper.get_date_relation(insert_props, create_time)
@@ -329,6 +309,120 @@ def insert_movie(douban_name: str, notion_helper: NotionHelper) -> None:
             print(f"⚠️ 处理《{title}》时跳过，原因: {e}")
 
 
+# ========== 图书同步（补充完整逻辑） ==========
+def insert_book(douban_name: str, notion_helper: NotionHelper) -> None:
+    notion_books = notion_helper.query_all(database_id=notion_helper.book_database_id)
+    notion_book_dict = {}
+    for i in notion_books:
+        book = {k: utils.get_property_value(v) for k, v in i.get("properties", {}).items()}
+        item_key = _notion_item_key(_douban_link(book), book.get("书名"))
+        if item_key:
+            notion_book_dict[item_key] = {
+                "短评": book.get("短评"),
+                "状态": book.get("状态"),
+                "日期": book.get("日期"),
+                "评分": book.get("评分"),
+                "封面": book.get("封面"),
+                "page_id": i.get("id"),
+            }
+
+    print(f"Notion 已有图书数量: {len(notion_book_dict)}")
+    results = []
+    for status in book_status:
+        results.extend(fetch_subjects(douban_name, "book", status))
+    print(f"从豆瓣抓取到图书数量: {len(results)}")
+
+    for result in results:
+        if not result:
+            continue
+        subject = result.get("subject")
+        if not subject:
+            continue
+            
+        book: dict[str, Any] = {"书名": subject.get("title") or "未知图书"}
+        create_time = result.get("create_time")
+        if create_time:
+            create_time = pendulum.parse(create_time, tz=utils.tz).replace(second=0)
+            book["日期"] = create_time.int_timestamp
+        else:
+            create_time = None
+
+        book["豆瓣链接"] = subject.get("url")
+        book["状态"] = book_status.get(result.get("status"))
+        
+        pic = subject.get("pic") or {}
+        cover = pic.get("large") or pic.get("normal") if isinstance(pic, dict) else None
+        if cover and not cover.endswith(".webp"):
+            cover = cover.rsplit(".", 1)[0] + ".webp"
+        book["封面"] = cover
+
+        if result.get("rating"):
+            book["评分"] = rating.get(result["rating"].get("value"))
+        if result.get("tags"):
+            book["标签"] = [x.strip().replace(",", " ") for x in result["tags"] if x and x.strip()]
+        if result.get("comment"):
+            book["短评"] = str(result.get("comment"))[:2000]
+
+        item_key = _notion_item_key(_douban_link(book), book.get("书名"))
+        existing = notion_book_dict.get(item_key) if item_key else None
+        if existing is None:
+            existing = notion_book_dict.get(("title", str(book.get("书名") or "").strip()))
+
+        if item_key and existing:
+            if (
+                existing.get("封面") is None
+                or existing.get("封面") != book.get("封面")
+                or existing.get("日期") != book.get("日期")
+                or existing.get("状态") != book.get("状态")
+                or existing.get("评分") != book.get("评分")
+            ):
+                print(f"更新{book.get('书名')}")
+                properties = utils.get_properties(book, book_properties_type_dict)
+                if create_time:
+                    notion_helper.get_date_relation(properties, create_time)
+                notion_helper.update_page(page_id=existing["page_id"], properties=properties)
+        else:
+            print(f"插入{book.get('书名')}")
+            
+            # 处理出版社
+            press = []
+            for p in subject.get("press") or []:
+                press.extend(p.split(","))
+            book["出版社"] = [p.strip() for p in press if p.strip()]
+            
+            # 处理作者
+            if subject.get("author"):
+                book["作者"] = [a.strip().replace(",", " ") for a in subject.get("author")[:100] if a.strip()]
+            
+            # 处理出版年
+            pubdate = subject.get("pubdate")
+            if pubdate:
+                book["出版年"] = pubdate[0] if isinstance(pubdate, list) else str(pubdate)
+
+            properties = utils.get_properties(book, book_properties_type_dict)
+            if create_time:
+                notion_helper.get_date_relation(properties, create_time)
+
+            children = []
+            if result.get("comment"):
+                children.extend([
+                    {"object": "block", "type": "heading_2", "heading_2": {"rich_text": [{"type": "text", "text": {"content": "我的短评"}}]}},
+                    {"object": "block", "type": "quote", "quote": {"rich_text": [{"type": "text", "text": {"content": str(result["comment"])[:2000]}}]}},
+                ])
+            if subject.get("intro"):
+                children.extend([
+                    {"object": "block", "type": "heading_2", "heading_2": {"rich_text": [{"type": "text", "text": {"content": "内容简介"}}]}},
+                    {"object": "block", "type": "paragraph", "paragraph": {"rich_text": [{"type": "text", "text": {"content": str(subject["intro"])[:2000]}}]}},
+                ])
+
+            notion_helper.client.pages.create(
+                parent={"database_id": notion_helper.book_database_id, "type": "database_id"},
+                properties=notion_helper._filter_database_properties(notion_helper.book_database_id, properties),
+                icon=get_icon(cover) if cover else None,
+                children=children,
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("type", choices=["movie", "book"])
@@ -340,7 +434,7 @@ def main() -> None:
     if args.type == "movie":
         insert_movie(douban_name, notion_helper)
     else:
-        print("图书同步逻辑保留原样")
+        insert_book(douban_name, notion_helper)
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ jobs:
           pip install .
       - name: douban movie sync
         run: |
-          douban "movie"
+          douban "movie" --test
       - name: Remove folder
         run: rm -rf ./OUT_FOLDER/movie
       - name: Set default year if not provided
